@@ -16,6 +16,7 @@ concurrency:
 
 jobs:
   deploy:
+    if: github.event.repository.has_pages
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
@@ -23,13 +24,27 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+      - name: Check out independent bank release
+        uses: actions/checkout@v4
+        with:
+          ref: fingerprints
+          path: _bank
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Verify release before deployment
+        run: |
+          version=$(jq -er .version _bank/manifest.json)
+          go run ./cmd/modeldetector bank-manifest --input _bank/unified_bank.json --version "$version" > _expected.json
+          diff <(jq -S . _expected.json) <(jq -S . _bank/manifest.json)
       - name: Configure Pages
         uses: actions/configure-pages@v5
       - name: Assemble manual-only site
         run: |
           mkdir -p _site/data
           cp static/index.html static/styles.css static/result.css static/repository-link.css static/pages-app.js static/result-view.js static/fingerprint-core.js static/challenge-browser.js static/.nojekyll _site/
-          cp data/unified_bank.json _site/data/unified_bank.json
+          cp _bank/unified_bank.json _site/data/unified_bank.json
       - name: Upload static site
         uses: actions/upload-pages-artifact@v3
         with:

@@ -1,5 +1,6 @@
 import { randomInt } from 'node:crypto';
-import { readFile } from 'node:fs/promises';
+import { readFile, realpath } from 'node:fs/promises';
+import { activeBank } from './bank-update.mjs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { LANGUAGES } from './prompts.mjs';
@@ -15,7 +16,7 @@ import {
 
 export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 let artifacts;
-export async function loadArtifacts() {
+export async function loadArtifacts(directory) {
   if (!artifacts) artifacts = (async () => {
     const [bankBytes, scorerBytes, metadataText] = await Promise.all([
       readFile(path.join(ROOT, 'assets', 'unified_bank.json')),
@@ -28,7 +29,7 @@ export async function loadArtifacts() {
     const { analyzeGlobalOutputs } = await import('./fingerprint-core.mjs');
     return { bank, metadata, analyzeGlobalOutputs };
   })();
-  return artifacts;
+  return activeBank(directory, await artifacts);
 }
 
 const quote = (value) => `'${String(value).replace(/'/g, process.platform === 'win32' ? "''" : "'\\''")}'`;
@@ -281,7 +282,7 @@ export async function run(args, env = process.env, receipt = null) {
     defaults: DEFAULTS, warning: WARNING,
   };
   if (command === 'doctor' || command === 'models') {
-    const { bank, metadata } = await loadArtifacts();
+    const { bank, metadata } = await loadArtifacts(directory);
     if (command === 'models') return bank.models.map(({ id, family }) => ({ id, family }));
     if (options.fork !== undefined) {
       if (options.fork !== 'true') throw new Error('Use doctor --fork true');
@@ -330,7 +331,7 @@ export async function run(args, env = process.env, receipt = null) {
   if (command === 'label') return withState(directory, session, (state) => { setTaskName(state, options.name, now); return summarize(state, directory, now); });
   if (command === 'submit') {
     if (receipt?.key !== forkSubmission) throw new Error('In-context --numbers submissions are disabled. Use probe --challenge; numbers must stay in a disposable Codex fork.');
-    const { bank, metadata, analyzeGlobalOutputs } = await loadArtifacts();
+    const { bank, metadata, analyzeGlobalOutputs } = await loadArtifacts(directory);
     return withState(directory, session, (state) => {
       // A background submission can wait behind a slow writer. Check expiry
       // at lock acquisition, not against the time before that wait began.
@@ -383,7 +384,7 @@ export async function run(args, env = process.env, receipt = null) {
   }
   const patch = {};
   for (const key of fields) if (options[key] !== undefined) patch[key.replace(/-([a-z])/g, (_, letter) => letter.toUpperCase())] = key === 'mode' ? options[key] : key === 'languages' ? options[key].split(',').map((code) => code.trim().toLowerCase()) : Number(options[key]);
-  if (command === 'start' || command === 'configure') await loadArtifacts();
+  if (command === 'start' || command === 'configure') await loadArtifacts(directory);
   return withState(directory, session, async (state) => {
     if (command === 'resume') {
       if (!state.taskHalt || options.halt !== state.taskHalt.id) throw new Error('Explicit user-approved resume requires the current halt ID');
@@ -446,4 +447,4 @@ export async function main(args = process.argv.slice(2)) {
   finally { dispatchQueuedCleanups(); }
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) await main();
+if (process.argv[1] && await realpath(process.argv[1]).catch(() => null) === fileURLToPath(import.meta.url)) await main();

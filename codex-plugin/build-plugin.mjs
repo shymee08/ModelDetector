@@ -17,6 +17,8 @@ const sourceFiles = await Promise.all([
 ]);
 // Canonical line endings avoid checkout-dependent hashes without touching source files.
 const [bank, scorer, license, sharedStyles] = sourceFiles.map((data) => Buffer.from(data.toString('utf8').replace(/\r\n/g, '\n'), 'utf8'));
+const manifest = JSON.parse(await readFile(path.join(repo, 'data', 'manifest.json'), 'utf8'));
+if (manifest.sha256 !== hash(bank)) throw new Error('Bundled bank does not match its release manifest');
 await mkdir(path.join(plugin, 'assets'), { recursive: true });
 await Promise.all([
   writeFile(path.join(plugin, 'assets', 'unified_bank.json'), bank),
@@ -27,7 +29,7 @@ await Promise.all([
     source: 'ModelDetector unified fingerprint library',
     normalization: 'UTF-8 with LF line endings',
     bankPath: 'data/unified_bank.json', scorerPath: 'static/fingerprint-core.js',
-    bankSha256: hash(bank), scorerSha256: hash(scorer), bankBuiltAt: JSON.parse(bank).built_at,
+    bankVersion: manifest.version, bankSha256: hash(bank), scorerSha256: hash(scorer), bankBuiltAt: JSON.parse(bank).built_at,
     modelCount: JSON.parse(bank).models.length, sameContextCalibrated: false, multilingualCalibrated: false,
     sharedStylesPath: 'static/styles.css', sharedStylesSha256: hash(sharedStyles),
   }, null, 2) + '\n'),

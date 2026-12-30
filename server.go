@@ -34,6 +34,7 @@ type Server struct {
 	configOrder []string
 	banks       map[string]map[string]any
 	unifiedBank map[string]any
+	updates     bankUpdates
 	index       *template.Template
 	mux         *http.ServeMux
 }
@@ -62,12 +63,8 @@ func NewServer(project string) (*Server, error) {
 		}
 		server.banks[bankID] = bank
 	}
-	unifiedPath := server.unifiedBankFile()
-	if _, err := os.Stat(unifiedPath); err == nil {
-		server.unifiedBank, err = LoadBank(unifiedPath)
-		if err != nil {
-			return nil, err
-		}
+	if err := server.loadInferenceBank(filepath.Join(absolute, "data", "unified_bank.json")); err != nil {
+		return nil, err
 	}
 	if server.unifiedBank == nil || server.unifiedBank["v6_portable"] == nil {
 		if _, err := server.rebuildGlobalBankLocked(); err != nil {
@@ -97,24 +94,27 @@ func (s *Server) loadBuiltinConfigs() {
 		}
 		s.configs[bankID] = BankConfig{
 			Label:    label,
-			BankFile: filepath.Join(s.project, "data", bankID+"_bank.json"),
-			DataFile: filepath.Join(s.project, "data", bankID+"_reference.jsonl"),
+			BankFile: trainingPath(s.project, bankID+"_bank.json"),
+			DataFile: trainingPath(s.project, bankID+"_reference.jsonl"),
 		}
 	}
 }
 
-func (s *Server) customBanksFile() string {
-	return filepath.Join(s.project, "data", "custom_banks.json")
+// Prefer private training files while retaining existing pre-upgrade data.
+func trainingPath(project, name string) string {
+	local := filepath.Join(project, "data", "local", name)
+	if _, err := os.Stat(local); !errors.Is(err, os.ErrNotExist) {
+		return local
+	}
+	return filepath.Join(project, "data", name)
 }
-func (s *Server) unifiedBankFile() string {
-	return filepath.Join(s.project, "data", "unified_bank.json")
-}
-func (s *Server) staticUnifiedBankFile() string {
-	return filepath.Join(s.project, "static", "data", "unified_bank.json")
+
+func (s *Server) localBankFile() string {
+	return filepath.Join(s.project, "data", "local", "unified_bank.json")
 }
 
 func (s *Server) loadCustomConfigs() error {
-	data, err := os.ReadFile(s.customBanksFile())
+	data, err := os.ReadFile(trainingPath(s.project, "custom_banks.json"))
 	if errors.Is(err, os.ErrNotExist) {
 		return nil
 	}
@@ -134,8 +134,8 @@ func (s *Server) loadCustomConfigs() error {
 		}
 		s.configs[item.ID] = BankConfig{
 			Label:    item.Label,
-			BankFile: filepath.Join(s.project, "data", item.ID+"_bank.json"),
-			DataFile: filepath.Join(s.project, "data", item.ID+"_reference.jsonl"),
+			BankFile: trainingPath(s.project, item.ID+"_bank.json"),
+			DataFile: trainingPath(s.project, item.ID+"_reference.jsonl"),
 			Custom:   true,
 		}
 	}
@@ -167,7 +167,7 @@ func (s *Server) saveCustomConfigsLocked() error {
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(s.customBanksFile(), append(data, '\n'), 0o644)
+	return atomicWrite(filepath.Join(s.project, "data", "local", "custom_banks.json"), append(data, '\n'))
 }
 
 func (s *Server) globalReferenceRowsLocked() ([]map[string]any, error) {
@@ -201,20 +201,16 @@ func (s *Server) rebuildGlobalBankLocked() (map[string]any, error) {
 		return nil, err
 	}
 	data = append(data, '\n')
-	for _, path := range []string{s.unifiedBankFile(), s.staticUnifiedBankFile()} {
-		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-			return nil, err
-		}
-		if err := os.WriteFile(path, data, 0o644); err != nil {
-			return nil, err
-		}
+	if err := atomicWrite(s.localBankFile(), data); err != nil {
+		return nil, err
 	}
-	s.unifiedBank = bank
+	s.useLocalBank(bank)
 	return bank, nil
 }
 
 func (s *Server) routes() {
 	s.mux = http.NewServeMux()
+	s.mux.HandleFunc("GET /static/data/unified_bank.json", s.serveActiveBank)
 	s.mux.Handle("GET /static/", http.StripPrefix("/static/", http.FileServer(http.Dir(filepath.Join(s.project, "static")))))
 	s.mux.HandleFunc("GET /{$}", s.handleIndex)
 	s.mux.HandleFunc("GET /api/challenges", func(w http.ResponseWriter, _ *http.Request) {
@@ -223,6 +219,8 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("POST /api/analyze", s.handleAnalyze)
 	s.mux.HandleFunc("POST /api/test/auto", s.handleAutomaticTest)
 	s.mux.HandleFunc("POST /api/test/probe", s.handleTestProbe)
+	s.mux.HandleFunc("GET /api/bank/update", s.handleBankUpdate)
+	s.mux.HandleFunc("POST /api/bank/update", s.handleBankUpdate)
 	s.mux.HandleFunc("GET /api/bank", s.handleGetBank)
 	s.mux.HandleFunc("GET /api/banks", s.handleGetBanks)
 	s.mux.HandleFunc("POST /api/banks", s.handleCreateBank)
@@ -293,6 +291,7 @@ func (s *Server) handleAutomaticTest(w http.ResponseWriter, r *http.Request) {
 	}
 	s.mu.RLock()
 	bank := s.unifiedBank
+	summary := s.summarizedUnifiedBankLocked()
 	s.mu.RUnlock()
 	result, err := TestAutomatic(r.Context(), AutomaticTestRequest{
 		BaseURL: strings.TrimSpace(stringValue(payload["base_url"])), APIKey: stringValue(payload["api_key"]),
@@ -303,9 +302,7 @@ func (s *Server) handleAutomaticTest(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, err)
 		return
 	}
-	s.mu.RLock()
-	result["bank"] = s.summarizedUnifiedBankLocked()
-	s.mu.RUnlock()
+	result["bank"] = summary
 	writeJSON(w, http.StatusOK, result)
 }
 
@@ -388,13 +385,13 @@ func (s *Server) handleCreateBank(w http.ResponseWriter, r *http.Request) {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if _, exists := s.configs[bankID]; exists {
+	if _, exists := s.configs[bankID]; exists || bankID == "unified" {
 		writeError(w, http.StatusBadRequest, errors.New("同名指纹库已存在"))
 		return
 	}
 	config := BankConfig{
-		Label: label, BankFile: filepath.Join(s.project, "data", bankID+"_bank.json"),
-		DataFile: filepath.Join(s.project, "data", bankID+"_reference.jsonl"), Custom: true,
+		Label: label, BankFile: filepath.Join(s.project, "data", "local", bankID+"_bank.json"),
+		DataFile: filepath.Join(s.project, "data", "local", bankID+"_reference.jsonl"), Custom: true,
 	}
 	if err := os.MkdirAll(filepath.Dir(config.DataFile), 0o755); err != nil {
 		writeError(w, http.StatusInternalServerError, err)
@@ -420,6 +417,26 @@ func (s *Server) handleCreateBank(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// Seed a writable training set on first use. Neither adding a fingerprint nor
+// rebuilding should change a tracked file or expose newly collected answers.
+func (s *Server) prepareTrainingLocked(id string) (BankConfig, error) {
+	config := s.configs[id]
+	dir := filepath.Join(s.project, "data", "local")
+	if filepath.Dir(config.DataFile) != dir {
+		data, err := os.ReadFile(config.DataFile)
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
+			return config, err
+		}
+		config.DataFile = filepath.Join(dir, id+"_reference.jsonl")
+		if err := atomicWrite(config.DataFile, data); err != nil {
+			return config, err
+		}
+	}
+	config.BankFile = filepath.Join(dir, id+"_bank.json")
+	s.configs[id] = config
+	return config, nil
+}
+
 func (s *Server) handleAutomaticEnrollment(w http.ResponseWriter, r *http.Request) {
 	payload, err := decodePayload(r)
 	if err != nil {
@@ -431,10 +448,13 @@ func (s *Server) handleAutomaticEnrollment(w http.ResponseWriter, r *http.Reques
 		writeError(w, http.StatusBadRequest, err)
 		return
 	}
-	s.mu.RLock()
+	s.mu.Lock()
 	bankID, err := s.requestedBankID(payload, r.URL.Query().Get("bank_id"))
-	config := s.configs[bankID]
-	s.mu.RUnlock()
+	var config BankConfig
+	if err == nil {
+		config, err = s.prepareTrainingLocked(bankID)
+	}
+	s.mu.Unlock()
 	if err != nil {
 		writeError(w, http.StatusBadRequest, err)
 		return

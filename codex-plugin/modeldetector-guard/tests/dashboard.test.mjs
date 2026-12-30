@@ -13,6 +13,7 @@ import { createDashboard, SERVICE } from '../scripts/dashboard-server.mjs';
 import { launchDashboard, stopDashboard } from '../scripts/dashboard.mjs';
 import { queueAlert } from '../scripts/alerts.mjs';
 import { loadArtifacts } from '../scripts/guard.mjs';
+import { refreshBank } from '../scripts/bank-update.mjs';
 
 const session = 'dashboard-synthetic-fixture';
 async function fixture(t) {
@@ -86,6 +87,23 @@ test('dashboard reports verified provenance and reuses the original ModelDetecto
   assert.equal((await fetch(s.origin + '/api/info')).status, 401);
   const page = await (await s.call('/')).text();
   for (const [, route] of page.matchAll(/(?:href|src)="(\/[^"#]+)"/g)) assert.equal((await s.call(route)).status, 200, `Bundled UI asset ${route} is served`);
+});
+
+test('an open dashboard follows bank updates without exposing credentials or raw fingerprint data', async t => {
+  const directory = await fixture(t), dashboard = await serverFixture(t, directory);
+  const info = async () => (await dashboard.call('/api/info')).json();
+  const before = await info(), { bank } = await loadArtifacts();
+  const bytes = Buffer.from(JSON.stringify({ ...bank, built_at: '2030-02-03T00:00:00Z' }));
+  const manifest = { format: 1, version: before.bankVersion + 1, built_at: '2030-02-03T00:00:00Z',
+    size: bytes.length, sha256: digest(bytes), model_count: bank.models.length };
+  await refreshBank(directory, { token: 'mock-credential', request: async url =>
+    new Response(url.includes('manifest.json') ? JSON.stringify(manifest) : bytes) });
+  const after = await info();
+  assert.equal(after.bankSource, 'github');
+  assert.equal(after.bankVersion, manifest.version);
+  assert.equal(after.bankSha256, manifest.sha256);
+  assert.equal(after.scorerSha256, before.scorerSha256);
+  assert.doesNotMatch(JSON.stringify(after), /mock-credential|v6_portable/);
 });
 
 test('page refresh reads existing evidence without mutating state or exposing probe arrays', async (t) => {

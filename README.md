@@ -1,6 +1,6 @@
 # ModelDetector
 
-[GitHub - Cook030/ModelDetector](https://github.com/Cook030/ModelDetector)
+[GitHub - shymee08/ModelDetector](https://github.com/shymee08/ModelDetector)
 
 ModelDetector 是一个本地运行的主动模型归因工具。它通过三条独立的长整数生成挑战提取多视角输出指纹，在统一候选库中自动判断模型家族和具体版本，并对未收录的库外模型自动拒绝归因。
 
@@ -8,7 +8,7 @@ ModelDetector 是一个本地运行的主动模型归因工具。它通过三条
 
 ### Go 后端版
 
-需要 Go 1.22 或更高版本：
+需要 Go 1.23 或更高版本。
 
 ```sh
 go run ./cmd/modeldetector
@@ -30,6 +30,38 @@ go build -o modeldetector ./cmd/modeldetector
 ```sh
 go run ./cmd/modeldetector static
 ```
+
+## 指纹库自动更新
+
+程序跟随 [main](https://github.com/shymee08/ModelDetector/tree/main)，识别库在 [fingerprints](https://github.com/shymee08/ModelDetector/tree/fingerprints) 分支独立发布。客户端只下载版本清单和新版统一库。程序、评分器和原始采集记录都不会随库更新。新模型需要维护者先采集、验证并发布。
+
+| 入口 | 何时检查 | 查看当前库 |
+| --- | --- | --- |
+| Go 网页版 | 启动时后台检查，随后每 24 小时一次 | 「指纹库管理」→「当前识别库」，可点「检查更新」 |
+| `probe`、`启动.command` 和本机 `static` 服务 | 同上 | 探测模式使用相同的本地缓存，静态页显示当前版本 |
+| Codex Guard 0.1.9 起 | 使用时后台检查，每 24 小时最多一次 | 插件仪表盘或 `node scripts/guard.mjs doctor` |
+
+仓库为私有。已在本机运行过 `gh auth login` 且有读取权限即可，也可以设置只读的 `GH_TOKEN` 或 `GITHUB_TOKEN`。更新器只向 GitHub 发起读取请求，浏览器不接触凭据。无网络或无权限时仍可使用最近通过校验的库或内置版本。设置 `MODELDETECTOR_AUTO_UPDATE=0` 可关闭后台检查。手动检查并安装新版本可运行以下命令。
+
+```sh
+go run ./cmd/modeldetector update-bank
+```
+
+下载后会检查版本号、大小、SHA-256、模型列表、推理参数和试算结果。校验通过后才原子写入缓存，当前服务后续请求使用新库。已打开的其他进程在下次检查或重启时读取新版。独立部署的静态文件没有 GitHub 凭据，需在部署时更新数据。GitHub Pages 工作流仅在仓库已启用 Pages 时运行，从 `fingerprints` 取库并校验。
+
+### 添加新模型并发布
+
+1. 在 Go 网页的「指纹库管理」选择训练库，用可信渠道采集新模型指纹。采集后会重建本地统一库。需要手动重建时可执行 `go run ./cmd/modeldetector rebuild-bank`。
+2. 用独立样本验证新模型和相近版本，核对原有模型没有遗漏。本地训练使用本机的参考回答，下载的推理库无法还原别处采集的原始样本。
+3. 在有仓库写权限的机器上运行发布脚本。下面以从 v1 升级到 v2 为例，需要 Git、Go、Node.js 18+ 及 Bash。
+
+```sh
+./scripts/publish-bank.sh 2
+```
+
+脚本读取 `data/local/unified_bank.json`，也可用第二个参数指定文件。版本号必须递增。脚本只在 `fingerprints` 分支提交 `manifest.json` 和 `unified_bank.json`，不切换工作区分支。更正已发布的错误版本时，可用更高版本号重新发布上一份可靠的文件。
+
+**本地训练保护**　新采集的回答、训练库和自建统一库保存在 Git 忽略的 `data/local/`。本地统一库存在时优先使用它并暂停更新。要恢复自动更新，请将 `data/local/unified_bank.json` 移到备份位置并重启服务，训练记录仍可保留。旧版用户如果手动改过 `data/unified_bank.json`，也会按自建库处理，需先备份并恢复内置文件。插件使用单独的缓存。
 
 ## 使用
 
@@ -54,11 +86,12 @@ API Key 只用于当前页面发起请求，不写入磁盘。
 单库构建与统一库重建命令：
 
 ```sh
-go run ./cmd/modeldetector build-bank --responses data/gpt_reference.jsonl --output data/gpt_bank.json
+mkdir -p data/local
+go run ./cmd/modeldetector build-bank --responses data/gpt_reference.jsonl --output data/local/example_bank.json
 go run ./cmd/modeldetector rebuild-bank
 ```
 
-## 指纹库覆盖范围（2 大家族 · 23 个模型）
+## 内置指纹库 v1（2 大家族 · 23 个模型）
 
 ```text
 gpt-5.4
@@ -99,7 +132,12 @@ fingerprint.go          指纹归因入口与挑战生成
 enrollment.go           API 调用、挑战套件与指纹采集
 local_probe.go          Codex / ZCode 本地身份探测
 evaluation.go           Astra 离线三折评估
-data/                   参考数据与指纹库
+bank_update.go          后台更新、缓存和版本切换
+bank_release.go         发布清单与兼容性验证
+scripts/publish-bank.sh 独立发布指纹库
+data/                   初始训练样本与离线快照
+data/local/             个人训练数据与自建库（不提交）
+data/.updates/          下载的发布版本缓存（不提交）
 static/                 纯静态页面与浏览器本地推理核心 (fingerprint-core.js)
 templates/              页面模板
 codex-plugin/           Codex Guard 插件及其 JavaScript 运行资产

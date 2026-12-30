@@ -168,10 +168,11 @@ async function refresh() {
   const requested = selected;
   try {
     if (!token) throw new Error('缺少本地访问凭证。请让 Codex 运行 dashboard 并打开返回的完整地址。');
-    if (!bankInfo) {
-      bankInfo = await api('/api/info');
+    const latestBank = await api('/api/info');
+    if (!bankInfo || latestBank.bankSha256 !== bankInfo.bankSha256 || latestBank.bankVersion !== bankInfo.bankVersion) {
+      bankInfo = latestBank;
       txt('bank-badge', `${bankInfo.modelCount} 个候选模型`);
-      txt('bank-source', `统一指纹库 · ${bankInfo.modelCount} 个模型 · SHA-256 ${bankInfo.bankSha256.slice(0, 12)}… · 插件打包快照`);
+      txt('bank-source', `统一指纹库 v${bankInfo.bankVersion} · ${bankInfo.modelCount} 个模型 · SHA-256 ${bankInfo.bankSha256.slice(0, 12)}… · ${bankInfo.bankSource === 'github' ? 'GitHub 更新' : '内置快照'}`);
       $('bank-detail').disabled = false;
     }
     const result = await api('/api/sessions');

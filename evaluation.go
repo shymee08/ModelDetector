@@ -3,7 +3,6 @@ package modeldetector
 import (
 	"encoding/json"
 	"fmt"
-	"path/filepath"
 	"sort"
 	"strings"
 	"sync"
@@ -14,7 +13,7 @@ var astraPair = []string{"gpt-6.2-astra", "gpt-6.3-astra"}
 func astraReferences(root string) ([]map[string]any, error) {
 	rows := make([]map[string]any, 0)
 	for _, family := range []struct{ id, title string }{{"gpt", "GPT"}, {"claude", "Claude"}} {
-		references, err := ReadRows(filepath.Join(root, "data", family.id+"_reference.jsonl"))
+		references, err := ReadRows(trainingPath(root, family.id+"_reference.jsonl"))
 		if err != nil {
 			return nil, err
 		}

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"flag"
 	"fmt"
@@ -13,6 +14,37 @@ import (
 func main() {
 	if len(os.Args) > 1 {
 		switch os.Args[1] {
+		case "update-bank":
+			flags := flag.NewFlagSet("modeldetector update-bank", flag.ExitOnError)
+			root := flags.String("root", ".", "ModelDetector 项目目录")
+			_ = flags.Parse(os.Args[2:])
+			server, err := modeldetector.NewServer(*root)
+			if err != nil {
+				fatal(err)
+			}
+			if err := server.CheckBankUpdate(context.Background()); err != nil {
+				fatal(err)
+			}
+			status := server.BankStatus()
+			if status["source"] == "local" {
+				fmt.Println("当前使用本地构建，已暂停更新")
+				return
+			}
+			fmt.Printf("当前指纹库 v%d（%s）\n", status["version"], status["source"])
+			return
+		case "bank-manifest":
+			flags := flag.NewFlagSet("modeldetector bank-manifest", flag.ExitOnError)
+			input := flags.String("input", "data/local/unified_bank.json", "待发布的统一指纹库")
+			version := flags.Int("version", 0, "指纹库版本（递增正整数）")
+			_ = flags.Parse(os.Args[2:])
+			manifest, err := modeldetector.NewBankManifest(*input, *version)
+			if err != nil {
+				fatal(err)
+			}
+			if err := json.NewEncoder(os.Stdout).Encode(manifest); err != nil {
+				fatal(err)
+			}
+			return
 		case "build-bank":
 			buildBank(os.Args[2:])
 			return
@@ -42,6 +74,7 @@ func serve(arguments []string, localProbe bool) {
 	if err != nil {
 		fatal(err)
 	}
+	server.StartBankUpdates(context.Background())
 	var handler http.Handler = server.Handler()
 	if localProbe {
 		probeServer, err := modeldetector.NewLocalProbeServer(*root, server)
@@ -103,7 +136,7 @@ func rebuildBank(arguments []string) {
 	if _, err := server.RebuildGlobalBank(); err != nil {
 		fatal(err)
 	}
-	fmt.Println("统一指纹库已重建")
+	fmt.Println("本地指纹库已重建，输出到 data/local/unified_bank.json")
 }
 
 func evaluateAstra(arguments []string) {
@@ -134,8 +167,12 @@ func serveStatic(arguments []string) {
 	address := flags.String("addr", "127.0.0.1:8080", "HTTP 监听地址")
 	root := flags.String("root", "./static", "静态页面目录")
 	_ = flags.Parse(arguments)
+	handler, err := modeldetector.StaticHandler(context.Background(), *root)
+	if err != nil {
+		fatal(err)
+	}
 	fmt.Printf("ModelDetector 静态版：http://%s\n", *address)
-	if err := http.ListenAndServe(*address, http.FileServer(http.Dir(*root))); err != nil {
+	if err := http.ListenAndServe(*address, handler); err != nil {
 		fatal(err)
 	}
 }

@@ -5,7 +5,7 @@ description: Start, configure, inspect or stop Codex model fingerprint monitorin
 
 # ModelDetector Guard
 
-Use `../../scripts/guard.mjs` relative to this skill directory; resolve its absolute path. Requires Node.js 18+ and a compatible local Codex app-server runtime. The runner uses Codex's configured account/provider. Generation consumes Codex inference usage; scoring uses the bundled offline ModelDetector bank.
+Use `../../scripts/guard.mjs` relative to this skill directory; resolve its absolute path. Requires Node.js 18+ and a compatible local Codex app-server runtime. The runner uses Codex's configured account/provider. Generation consumes Codex inference usage; scoring runs locally with the latest verified ModelDetector bank or the bundled fallback.
 
 ## Original task and sampling fork
 
@@ -65,4 +65,4 @@ When asked for the dashboard, run `dashboard` and open the returned local URL. I
 
 `stop` cancels future sampling for this task, interrupts retries and preserves history and any halt. `dashboard-stop` stops only the web service. The web service is not required for hook monitoring. Cleanup of temporary native baselines is tracked separately; report pending/blocked deletion, never describe archiving as deletion. Do not delete unrelated tasks to fix cleanup.
 
-See `../../README.md` for GitHub installation, cleanup diagnostics, storage and offline evaluation details. The bank is a packaged snapshot; do not collect or expand fingerprints unless the user separately requests it. Synthetic tests and score parity are not independent long-context/multilingual calibration.
+See `../../README.md` for GitHub installation, cleanup diagnostics, storage and offline evaluation details. The plugin checks for bank updates in the background unless MODELDETECTOR_AUTO_UPDATE=0. Do not collect or expand fingerprints unless the user separately requests it. Synthetic tests and score parity are not independent long-context/multilingual calibration.

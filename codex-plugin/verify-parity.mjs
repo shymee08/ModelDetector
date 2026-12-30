@@ -7,10 +7,16 @@ import path from 'node:path';
 import { loadArtifacts } from './modeldetector-guard/scripts/guard.mjs';
 
 const repo = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
-const rows = (await readFile(path.join(repo, 'data', 'gpt_reference.jsonl'), 'utf8')).trim().split('\n').map((line) => JSON.parse(line));
+const rows = [];
+for (const family of ['gpt', 'claude']) {
+  const data = await readFile(path.join(repo, 'data', family + '_reference.jsonl'), 'utf8');
+  rows.push(...data.trim().split('\n').map(line => JSON.parse(line)));
+}
 const { bank, analyzeGlobalOutputs } = await loadArtifacts();
-const models = bank.models.filter((model) => model.family === 'gpt').map((model) => model.id);
-assert.ok(models.length > 0, 'Packaged bank has no GPT models');
+const models = bank.models.map((model) => model.id);
+for (const family of ['gpt', 'claude']) {
+  assert.ok(bank.models.some(model => model.family === family), `Packaged bank has no ${family} models`);
+}
 const cases = models.flatMap((model) => {
   const selected = rows.filter((row) => row.model_id === model && row.strict_valid).slice(0, 3);
   assert.equal(selected.length, 3, `Missing saved references for ${model}`);
@@ -25,12 +31,13 @@ for (const packet of expandedPackets.values()) {
   assert.equal(packet.outputs.length, 3);
   cases.push(packet);
 }
-const python = spawnSync(process.env.MODELDETECTOR_PYTHON || 'python', ['-c',
-  'import json,sys; from fingerprint import analyze_global_outputs; bank=json.load(open("data/unified_bank.json",encoding="utf-8")); print(json.dumps([analyze_global_outputs(case["outputs"],bank) for case in json.load(sys.stdin)]))',
-], { cwd: repo, input: JSON.stringify(cases), encoding: 'utf8', maxBuffer: 8 * 1024 * 1024, timeout: 90000,
-  env: { ...process.env, PYTHONUTF8: '1' } });
-assert.equal(python.status, 0, python.stderr);
-const expected = JSON.parse(python.stdout);
+const go = spawnSync('go', ['run', './codex-plugin/parity'], {
+  cwd: repo, input: JSON.stringify(cases), encoding: 'utf8', maxBuffer: 8 * 1024 * 1024, timeout: 90000,
+});
+assert.ifError(go.error);
+assert.equal(go.status, 0, go.stderr);
+const expected = JSON.parse(go.stdout);
+assert.equal(expected.length, cases.length);
 let largestError = 0;
 for (const [index, item] of cases.entries()) {
   const actual = analyzeGlobalOutputs(item.outputs, bank);
@@ -41,6 +48,8 @@ for (const [index, item] of cases.entries()) {
   assert.ok(Math.abs(actual.unknown_probability - expected[index].unknown_probability) < 1e-10);
   assert.ok(!Object.hasOwn(actual, 'pair_calibration'));
   assert.ok(!Object.hasOwn(expected[index], 'pair_calibration'));
+  assert.equal(actual.results.length, bank.models.length);
+  assert.equal(expected[index].results.length, bank.models.length);
   for (const result of actual.results) {
     const reference = expected[index].results.find((candidate) => candidate.model === result.model);
     const error = Math.abs(reference.probability - result.probability);

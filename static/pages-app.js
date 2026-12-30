@@ -79,14 +79,35 @@ async function analyze() {
   }
 }
 
+const bankUrl = "./data/unified_bank.json";
+
+async function loadBank() {
+  const response = await fetch(bankUrl, { cache: "no-cache" });
+  if (!response.ok) throw new Error(`指纹库加载失败（HTTP ${response.status}）`);
+  const bank = await response.json();
+  const responseCount = bank.models.reduce((sum, model) => sum + model.response_count, 0);
+  state.version = response.headers.get("X-Bank-Version");
+  state.bank = bank;
+  const version = state.version === "0" ? "本地构建 · " : state.version ? `v${state.version} · ` : "";
+  byId("topbar-bank-count").textContent = `${bank.models.length} 个候选模型`;
+  byId("active-bank-badge").textContent = `${version}${bank.models.length} 个模型 · ${responseCount} 条指纹`;
+}
+
+// Only the local Go host sends this header. Keep open tabs current without
+// replacing the user's pasted answers or re-downloading an unchanged bank.
+async function checkVersion() {
+  try {
+    const response = await fetch(bankUrl, { method: "HEAD", cache: "no-store" });
+    const version = response.headers.get("X-Bank-Version");
+    if (response.ok && version && version !== state.version) await loadBank();
+  } catch { /* Keep the loaded offline snapshot. */ }
+  window.setTimeout(checkVersion, 60000);
+}
+
 async function initialize() {
   try {
-    const response = await fetch("./data/unified_bank.json", { cache: "no-cache" });
-    if (!response.ok) throw new Error(`指纹库加载失败（HTTP ${response.status}）`);
-    state.bank = await response.json();
-    const responseCount = state.bank.models.reduce((sum, model) => sum + model.response_count, 0);
-    byId("topbar-bank-count").textContent = `${state.bank.models.length} 个候选模型`;
-    byId("active-bank-badge").textContent = `${state.bank.models.length} 个模型 · ${responseCount} 条指纹`;
+    await loadBank();
+    if (state.version) window.setTimeout(checkVersion, 5000);
     byId("regenerate").disabled = false;
     byId("analyze").disabled = false;
     regenerate();

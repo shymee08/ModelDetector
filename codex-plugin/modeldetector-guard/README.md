@@ -2,14 +2,14 @@
 
 作者：xqy2006。
 
-按工具调用次数，在后台使用原 Codex 任务的冻结历史快照创建临时 fork 进行指纹检查。正常结果静默保存，主任务无需等待探针，也不会收到探针数字数组；异常时提醒并进入复测。评分使用插件附带的 ModelDetector 指纹库。探针由 Codex 自身生成，使用其已配置的账户、模型与厂商，消耗对应推理额度，不需要另填 API Key。
+按工具调用次数，在后台使用原 Codex 任务的冻结历史快照创建临时 fork 进行指纹检查。正常结果静默保存，主任务无需等待探针，也不会收到探针数字数组；异常时提醒并进入复测。评分在本机进行，指纹库支持独立更新。探针由 Codex 自身生成，使用其已配置的账户、模型与厂商，消耗对应推理额度，不需要另填 API Key。
 
 ## 从 GitHub 安装
 
 在终端运行：
 
 ```powershell
-codex plugin marketplace add Cook030/ModelDetector
+codex plugin marketplace add shymee08/ModelDetector
 codex plugin add modeldetector-guard@modeldetector
 ```
 
@@ -121,7 +121,9 @@ API Key 登录、自定义服务地址、代理和自定义 CA 配置继续使�
 
 ## 指纹、校准与验证
 
-指纹库来自 ModelDetector 仓库的 `data/unified_bank.json`，评分器来自 `static/fingerprint-core.js`，主题来自 `static/styles.css`。它们随插件打包，来源与校验和见 `assets/provenance.json`，运行时不自动下载或更新。
+插件自带可离线使用的指纹库、评分器与主题，校验和见 `assets/provenance.json`。使用监测、查看模型列表或打开仪表盘时，插件每 24 小时最多在后台检查一次 [指纹库分支](https://github.com/shymee08/ModelDetector/tree/fingerprints)。访问私有仓库需要只读权限，插件依次尝试 `GH_TOKEN`、`GITHUB_TOKEN` 和本机 GitHub CLI 登录。仅向 GitHub 请求版本清单和新版库，不上传任务、探针或本地采集内容。设置 `MODELDETECTOR_AUTO_UPDATE=0` 并重启插件和仪表盘可关闭后台检查。
+
+新版库通过 SHA-256、模型列表和本机评分器校验后保存在数据目录的 `_bank` 下，在下次读取时生效。检查失败会继续使用已验证的缓存或内置快照。运行 `node scripts/guard.mjs doctor` 或打开仪表盘可查看当前版本和来源。库发生变化时，会开始新的比较分段，避免将不同版本的结果混用。
 
 检测结果是参考库内的指纹相似性比较，反映 fork 请求的输出特征，不是主任务此前请求的后端身份认证。长上下文、语言和输出通道可能改变数字分布；共享上下文的复测结果也可能相关。同上下文与多语言条件下的误报率未经过独立校准。此外，`gpt-6.1-sol` 与 `gpt-6-astra` 输出分布非常接近，两者之间的分辨结果可能不准确。
 

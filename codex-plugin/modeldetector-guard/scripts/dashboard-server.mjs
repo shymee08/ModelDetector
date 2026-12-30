@@ -4,6 +4,7 @@ import { lstat, readFile, readdir } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { abandon, digest, interruptConfirmation, publicSample, record, schedule, setTaskName, validateConfig, withState } from './state.mjs';
+import { activeBank } from './bank-update.mjs';
 import { summarize } from './status.mjs';
 import { historyCount, historyPage } from './history.mjs';
 
@@ -91,7 +92,12 @@ export async function createDashboard({ directory, token = randomBytes(32).toStr
   ]);
   const provenance = JSON.parse(provenanceText);
   if (digest(bankBytes) !== provenance.bankSha256 || digest(scorerBytes) !== provenance.scorerSha256 || digest(assets.get('/modeldetector.css').bytes) !== provenance.sharedStylesSha256) throw new Error('Bundled bank, scorer or shared stylesheet checksum mismatch; rebuild the plugin');
-  const info = { ...provenance, assetsVerified: true, models: JSON.parse(bankBytes).models.map(({ id, family }) => ({ id, family })), updatePolicy: 'The fingerprint library, scorer and theme are bundled with the installed plugin package.' };
+  const bundled = { bank: JSON.parse(bankBytes), metadata: provenance };
+  const bankInfo = async () => {
+    const { bank, metadata } = await activeBank(directory, bundled);
+    return { ...metadata, assetsVerified: true, models: bank.models.map(({ id, family }) => ({ id, family })),
+      updatePolicy: process.env.MODELDETECTOR_AUTO_UPDATE === '0' ? '自动更新已关闭' : '使用时每 24 小时在后台检查指纹库更新' };
+  };
   let origin;
   const streams = new Set();
   const server = createServer(async (req, res) => {
@@ -118,7 +124,7 @@ export async function createDashboard({ directory, token = randomBytes(32).toStr
       const expected = Buffer.from(`Bearer ${token}`);
       if (supplied.length !== expected.length || !timingSafeEqual(supplied, expected)) throw fail(401, '访问凭证缺失或已失效，请让智能体重新打开仪表盘');
       if (req.method === 'GET' && url.pathname === '/api/health') return json(200, { service: SERVICE, directoryHash: digest(directory), pid: process.pid });
-      if (req.method === 'GET' && url.pathname === '/api/info') return json(200, info);
+      if (req.method === 'GET' && url.pathname === '/api/info') return json(200, await bankInfo());
       if (req.method === 'GET' && url.pathname === '/api/sessions') return json(200, await listSessions(directory));
       if (req.method === 'GET' && url.pathname === '/api/alerts') {
         res.writeHead(200, { 'Content-Type': 'text/event-stream; charset=utf-8', Connection: 'keep-alive' });

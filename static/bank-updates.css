@@ -1,0 +1,13 @@
+.bank-updates { padding: 16px; overflow-wrap: anywhere; }
+.bank-update-row, .training-header { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; }
+#bank-version { margin-left: 6px; color: var(--primary-dark); font-size: 12px; }
+#bank-update-status { margin-top: 6px; color: var(--muted); line-height: 1.6; font-size: 12px; }
+.bank-updates details { margin-top: 14px; border-top: 1px solid var(--line); padding-top: 12px; }
+.bank-updates summary { width: fit-content; cursor: pointer; color: var(--primary-dark); font-size: 12px; }
+#active-models { padding: 12px 0 0; }
+.training-header { margin: 24px 0 16px; }
+.training-header h2 { margin: 0; font-size: 17px; }
+@media (max-width: 640px) {
+  .training-header { align-items: stretch; }
+  .training-header select { flex: 1; max-width: none; min-width: 0; }
+}

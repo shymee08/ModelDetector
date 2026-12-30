@@ -3,3 +3,7 @@
 
 # Keep the portable plugin's asset checksums reproducible on Windows and Linux.
 codex-plugin/** text eol=lf
+
+# Release hashes refer to exact file bytes, including the final newline.
+data/unified_bank.json text eol=lf
+static/data/unified_bank.json text eol=lf

@@ -187,6 +187,9 @@ func decodedV6(bank map[string]any) (map[string]any, error) {
 	if len(decodedPortableCache.items) >= 16 {
 		decodedPortableCache.items = make(map[string]map[string]any)
 	}
+	// Keep the key object alive. After a hot swap Go could otherwise reuse
+	// its address for a different bank and return the previous weights.
+	decoded["_portable"] = portable
 	decodedPortableCache.items[key] = decoded
 	return decoded, nil
 }

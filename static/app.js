@@ -247,6 +247,72 @@ function updateUnifiedSummary(summary) {
   byId("active-bank-badge").textContent = `${summary.model_count} 个候选模型`;
 }
 
+let updateTimer;
+let updateRequest = 0;
+let manualVersion;
+
+function renderBankStatus(status) {
+  const local = status.source === "local";
+  const button = byId("check-bank-update");
+  const message = byId("bank-update-message");
+  const checked = status.last_checked
+    ? `上次检查 ${new Date(status.last_checked).toLocaleString("zh-CN", { hour12: false })}`
+    : "尚未检查";
+  const source = status.source === "cache" ? "已下载" : "内置";
+  byId("bank-version").textContent = local ? "本地构建" : `v${status.version} · ${source}`;
+  byId("bank-update-status").textContent = local
+    ? "已暂停更新，保留本地训练生成的指纹。"
+    : `自动更新${status.auto_update ? "已开启" : "已关闭"} · ${checked}`;
+  updateUnifiedSummary(status.unified);
+  state.version = status.version;
+  byId("active-model-count").textContent = `查看 ${status.unified.model_count} 个候选模型`;
+  byId("active-models").innerHTML = status.models
+    .map((model) => `<span class="fingerprint-item">${escapeHtml(model.id)}</span>`).join("");
+  button.hidden = local;
+  button.disabled = status.checking;
+  button.textContent = status.checking ? "检查中…" : "检查更新";
+  if (status.checking || local) {
+    setMessage(message, "");
+  } else if (status.error) {
+    setMessage(message, `更新失败，继续使用当前识别库。${status.error}`);
+  } else if (manualVersion != null) {
+    setMessage(message, status.version > manualVersion ? `已更新至 v${status.version}。` : "当前识别库已是最新版本。", "success");
+  } else {
+    setMessage(message, "");
+  }
+  if (!status.checking) manualVersion = null;
+}
+
+async function refreshBankStatus(manual = false) {
+  window.clearTimeout(updateTimer);
+  const request = ++updateRequest;
+  const button = byId("check-bank-update");
+  if (manual) {
+    manualVersion = state.version;
+    button.disabled = true;
+    button.textContent = "检查中…";
+    setMessage(byId("bank-update-message"), "");
+  }
+  let delay = 60000;
+  try {
+    const response = await fetch("/api/bank/update", manual
+      ? { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" }
+      : { cache: "no-store" });
+    const status = await response.json();
+    if (request !== updateRequest) return;
+    if (!response.ok) throw new Error(status.error);
+    renderBankStatus(status);
+    if (status.checking) delay = 1500;
+  } catch {
+    if (request !== updateRequest) return;
+    manualVersion = null;
+    button.disabled = false;
+    button.textContent = "检查更新";
+    setMessage(byId("bank-update-message"), "暂时无法读取更新状态，请确认本地服务正在运行。");
+  }
+  updateTimer = window.setTimeout(() => refreshBankStatus(), delay);
+}
+
 function renderInventory() {
   byId("selected-bank-name").textContent = state.bank.label;
   byId("model-options").innerHTML = state.bank.models.map((model) => `<option value="${escapeHtml(model.id)}"></option>`).join("");
@@ -304,6 +370,7 @@ async function enrollAutomatically(event) {
   if (response.ok) {
     state.bank = payload.bank;
     updateUnifiedSummary(payload.unified);
+    refreshBankStatus();
     renderInventory();
     setMessage(byId("enrollment-message"), `采集完成：收到 ${payload.received}/${payload.requested} 份，${payload.accepted} 份进入指纹库，${payload.rejected} 份无效，${payload.errors.length} 次接口错误。`, "success");
   } else {
@@ -333,6 +400,7 @@ async function createBank(event) {
     state.bankId = payload.bank.id;
     state.bank = payload.bank;
     updateUnifiedSummary(payload.unified);
+    refreshBankStatus();
     renderBankOptions(payload.banks, state.bankId);
     renderInventory();
     byId("new-bank-name").value = "";
@@ -347,6 +415,7 @@ async function createBank(event) {
 document.querySelectorAll("[data-workspace]").forEach((button) => button.addEventListener("click", () => activateWorkspace(button.dataset.workspace)));
 document.querySelectorAll("[data-test-mode]").forEach((button) => button.addEventListener("click", () => activateMode("test", button.dataset.testMode)));
 byId("bank-select").addEventListener("change", (event) => selectBank(event.target.value));
+byId("check-bank-update").addEventListener("click", () => refreshBankStatus(true));
 byId("regenerate").addEventListener("click", loadChallenges);
 byId("analyze").addEventListener("click", analyzeManual);
 byId("api-test-form").addEventListener("submit", testViaApi);
@@ -355,4 +424,5 @@ byId("show-create-bank").addEventListener("click", () => { byId("create-bank-for
 byId("create-bank-form").addEventListener("submit", createBank);
 
 renderInventory();
+refreshBankStatus();
 loadChallenges();
