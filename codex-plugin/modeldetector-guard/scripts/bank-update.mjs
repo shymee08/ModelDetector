@@ -5,6 +5,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { digest } from './state.mjs';
+import { isEntrypoint } from './entrypoint.mjs';
 
 const source = 'https://api.github.com/repositories/1517440752/contents/';
 const worker = fileURLToPath(import.meta.url);
@@ -144,7 +145,7 @@ export async function refreshBank(directory, { request = fetch, token } = {}) {
   }
 }
 
-if (process.argv[1] === worker && process.argv[2] && autoEnabled()) {
+if (isEntrypoint(import.meta) && process.argv[2] && autoEnabled()) {
   // Never surface credential-helper diagnostics or request headers through a hook.
   await refreshBank(process.argv[2]).catch(() => {});
 }

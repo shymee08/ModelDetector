@@ -1,5 +1,6 @@
 import { randomInt } from 'node:crypto';
-import { readFile, realpath } from 'node:fs/promises';
+import { readFile } from 'node:fs/promises';
+import { isEntrypoint } from './entrypoint.mjs';
 import { activeBank } from './bank-update.mjs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -447,4 +448,4 @@ export async function main(args = process.argv.slice(2)) {
   finally { dispatchQueuedCleanups(); }
 }
 
-if (process.argv[1] && await realpath(process.argv[1]).catch(() => null) === fileURLToPath(import.meta.url)) await main();
+if (isEntrypoint(import.meta)) await main();
