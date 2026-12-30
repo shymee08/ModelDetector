@@ -4,21 +4,29 @@ ModelTrace 是一个本地运行的主动模型归因工具。它通过三条独
 
 ## 运行
 
-### Python 后端版
+### Go 后端版
 
-```powershell
-python -m pip install -r requirements.txt
-python start.py
+需要 Go 1.22 或更高版本：
+
+```sh
+go run ./cmd/modeltrace
 ```
 
-页面地址为 `http://127.0.0.1:7860/`。
+页面地址为 `http://127.0.0.1:7860/`。也可以先构建独立可执行文件：
+
+```sh
+go build -o modeltrace ./cmd/modeltrace
+./modeltrace
+```
+
+本地 Codex / ZCode 身份探测模式使用 `./modeltrace probe`（或 `go run ./cmd/modeltrace probe`）。该模式读取本机客户端配置并调用相应 CLI；ZCode 模型记录查询还需要系统提供 `sqlite3` 命令。
 
 ### 纯静态浏览器本地版（GitHub Pages）
 
 `static/index.html` 是不依赖后端的手动测试版本，特征提取、归因计算和指纹库读取都在浏览器本地完成：
 
-```powershell
-python -m http.server 8080 -d static
+```sh
+go run ./cmd/modeltrace static
 ```
 
 ## 使用
@@ -39,7 +47,14 @@ API Key 只用于当前页面发起请求，不写入磁盘。
 
 当 GPT-6.2 Astra 与 GPT-6.3 Astra 交替排在第一时，请先确认同一模型和推理强度下的三条独立回答均已计入。向项目反馈时可以使用“复制诊断摘要”，并另附推理强度和客户端版本。摘要只包含候选、概率、判定条件和有效回答统计，不包含数字序列、接口地址或密钥。
 
-用 `python tools/evaluate_astra.py --output astra_oof.json` 可在本地按环境分三折重建指纹库，分别评估保留和移除目标版本时的表现。评估使用已有参考数据，不调用模型服务或修改使用中的指纹库。
+用 `go run ./cmd/modeltrace evaluate-astra --output astra_oof.json` 可在本地按环境分三折重建指纹库，分别评估保留和移除目标版本时的表现。评估使用已有参考数据，不调用模型服务或修改使用中的指纹库。
+
+单库构建与统一库重建命令：
+
+```sh
+go run ./cmd/modeltrace build-bank --responses data/gpt_reference.jsonl --output data/gpt_bank.json
+go run ./cmd/modeltrace rebuild-bank
+```
 
 ## 指纹库覆盖范围（2 大家族 · 23 个模型）
 
@@ -74,17 +89,18 @@ GPT 采集自官方订阅 Codex，Claude 采集自 [OAIPro](https://api.oaipro.c
 ## 项目结构
 
 ```text
-app.py                  Web 接口
-v6_portable.py          双精度多视角特征提取与开集归因推理引擎
-v6_builder.py           指纹库训练、校准与紧凑量化构建器
-fingerprint.py          指纹归因入口与挑战生成
-bank_builder.py         单库构建入口
-challenge_suite.py      自动建库挑战套件
-enrollment.py           API 调用与指纹采集
-rebuild_unified_bank.py 重建统一全局库
+cmd/modeltrace/         Go 命令入口（服务、建库、评估与静态服务）
+server.go               Web 接口与指纹库管理
+inference.go            双精度多视角特征提取与开集归因推理引擎
+training.go             指纹库训练、校准与紧凑量化构建器
+fingerprint.go          指纹归因入口与挑战生成
+enrollment.go           API 调用、挑战套件与指纹采集
+local_probe.go          Codex / ZCode 本地身份探测
+evaluation.go           Astra 离线三折评估
 data/                   参考数据与指纹库
 static/                 纯静态页面与浏览器本地推理核心 (fingerprint-core.js)
 templates/              页面模板
+codex-plugin/           Codex Guard 插件及其 JavaScript 运行资产
 ```
 
 ## 声明
