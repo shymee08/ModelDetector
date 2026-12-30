@@ -124,16 +124,13 @@ GPT 采集自官方订阅 Codex，Claude 采集自 [OAIPro](https://api.oaipro.c
 ## 项目结构
 
 ```text
-cmd/modeldetector/         Go 命令入口（服务、建库、评估与静态服务）
-server.go               Web 接口与指纹库管理
-inference.go            双精度多视角特征提取与开集归因推理引擎
-training.go             指纹库训练、校准与紧凑量化构建器
-fingerprint.go          指纹归因入口与挑战生成
-enrollment.go           API 调用、挑战套件与指纹采集
-local_probe.go          Codex / ZCode 本地身份探测
-evaluation.go           Astra 离线三折评估
-bank_update.go          后台更新、缓存和版本切换
-bank_release.go         发布清单与兼容性验证
+cmd/modeldetector/         Go 命令入口（服务、建库、评估与静态服务的参数解析与组装）
+assets.go                 根目录内置指纹库清单嵌入（go:embed data/manifest.json）
+internal/model/           共享数据结构（配置、分析参数、发布清单）与通用取值工具
+internal/engine/          纯算法引擎：推理（inference.go）、训练建库（training.go）、归因门面与挑战（fingerprint.go）、Astra 评估（evaluation.go）
+internal/infra/           基础设施：上游模型 HTTP 客户端（upstream.go）、JSONL 与原子文件读写（storage.go）、GitHub 下载与发布试算校验（release.go）
+internal/service/         业务服务：指纹库配置与统一库管理、更新状态机（manager.go、bank_update.go）、测试与指纹录入编排（enrollment.go）
+internal/handler/         HTTP 接入：路由与页面模板（server.go）、静态站服务（static.go）、Codex / ZCode 本地身份探测接口（local_probe.go）
 scripts/publish-bank.sh 独立发布指纹库
 data/                   初始训练样本与离线快照
 data/local/             个人训练数据与自建库（不提交）

@@ -1,4 +1,4 @@
-package modeldetector
+package engine
 
 import (
 	"crypto/rand"
@@ -12,6 +12,8 @@ import (
 	"strings"
 	"sync"
 	"unicode"
+
+	"modeldetector/internal/model"
 )
 
 const Alpha = 0.5
@@ -135,12 +137,7 @@ func LoadBank(path string) (map[string]any, error) {
 	return bank, nil
 }
 
-type AnalysisOptions struct {
-	OperatingPoint string
-	TauAbs         *float64
-	DomRival       *float64
-	DomU           *float64
-}
+type AnalysisOptions = model.AnalysisOptions
 
 func ResolveOperatingThresholds(options AnalysisOptions) (string, float64, float64, float64) {
 	operatingPoint := options.OperatingPoint

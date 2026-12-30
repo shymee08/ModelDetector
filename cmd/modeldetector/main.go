@@ -8,7 +8,10 @@ import (
 	"net/http"
 	"os"
 
-	modeldetector "modeldetector"
+	"modeldetector/internal/engine"
+	"modeldetector/internal/handler"
+	"modeldetector/internal/infra"
+	"modeldetector/internal/service"
 )
 
 func main() {
@@ -18,7 +21,7 @@ func main() {
 			flags := flag.NewFlagSet("modeldetector update-bank", flag.ExitOnError)
 			root := flags.String("root", ".", "ModelDetector 项目目录")
 			_ = flags.Parse(os.Args[2:])
-			server, err := modeldetector.NewServer(*root)
+			server, err := service.NewManager(*root)
 			if err != nil {
 				fatal(err)
 			}
@@ -37,7 +40,7 @@ func main() {
 			input := flags.String("input", "data/local/unified_bank.json", "待发布的统一指纹库")
 			version := flags.Int("version", 0, "指纹库版本（递增正整数）")
 			_ = flags.Parse(os.Args[2:])
-			manifest, err := modeldetector.NewBankManifest(*input, *version)
+			manifest, err := infra.NewBankManifest(*input, *version)
 			if err != nil {
 				fatal(err)
 			}
@@ -70,24 +73,24 @@ func serve(arguments []string, localProbe bool) {
 	address := flags.String("addr", "127.0.0.1:7860", "HTTP 监听地址")
 	root := flags.String("root", ".", "ModelDetector 项目目录")
 	_ = flags.Parse(arguments)
-	server, err := modeldetector.NewServer(*root)
+	server, err := handler.NewServer(*root)
 	if err != nil {
 		fatal(err)
 	}
 	server.StartBankUpdates(context.Background())
-	var handler http.Handler = server.Handler()
+	var httpHandler http.Handler = server.Handler()
 	if localProbe {
-		probeServer, err := modeldetector.NewLocalProbeServer(*root, server)
+		probeServer, err := handler.NewLocalProbeServer(*root, server)
 		if err != nil {
 			fatal(err)
 		}
-		handler = probeServer.Handler()
+		httpHandler = probeServer.Handler()
 	}
 	fmt.Printf("ModelDetector 已启动：http://%s\n", *address)
 	if localProbe {
 		fmt.Println("本地 Codex / ZCode 身份探测模式")
 	}
-	if err := http.ListenAndServe(*address, handler); err != nil {
+	if err := http.ListenAndServe(*address, httpHandler); err != nil {
 		fatal(err)
 	}
 }
@@ -102,11 +105,11 @@ func buildBank(arguments []string) {
 		flags.Usage()
 		os.Exit(2)
 	}
-	rows, err := modeldetector.ReadRows(*responses)
+	rows, err := engine.ReadRows(*responses)
 	if err != nil {
 		fatal(err)
 	}
-	bank, err := modeldetector.BuildBank(rows)
+	bank, err := engine.BuildBank(rows)
 	if err != nil {
 		fatal(err)
 	}
@@ -117,7 +120,7 @@ func buildBank(arguments []string) {
 	if err := os.WriteFile(*output, append(data, '\n'), 0o644); err != nil {
 		fatal(err)
 	}
-	summary := modeldetector.EnrollmentBankSummary(bank)
+	summary := service.EnrollmentBankSummary(bank)
 	summary["bank_id"] = *bankID
 	summary["output"] = *output
 	encoder := json.NewEncoder(os.Stdout)
@@ -129,7 +132,7 @@ func rebuildBank(arguments []string) {
 	flags := flag.NewFlagSet("modeldetector rebuild-bank", flag.ExitOnError)
 	root := flags.String("root", ".", "ModelDetector 项目目录")
 	_ = flags.Parse(arguments)
-	server, err := modeldetector.NewServer(*root)
+	server, err := service.NewManager(*root)
 	if err != nil {
 		fatal(err)
 	}
@@ -149,7 +152,7 @@ func evaluateAstra(arguments []string) {
 		flags.Usage()
 		os.Exit(2)
 	}
-	records, err := modeldetector.EvaluateAstra(*root, *jobs)
+	records, err := engine.EvaluateAstra(*root, *jobs)
 	if err != nil {
 		fatal(err)
 	}
@@ -167,7 +170,7 @@ func serveStatic(arguments []string) {
 	address := flags.String("addr", "127.0.0.1:8080", "HTTP 监听地址")
 	root := flags.String("root", "./static", "静态页面目录")
 	_ = flags.Parse(arguments)
-	handler, err := modeldetector.StaticHandler(context.Background(), *root)
+	handler, err := handler.StaticHandler(context.Background(), *root)
 	if err != nil {
 		fatal(err)
 	}

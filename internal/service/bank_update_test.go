@@ -1,4 +1,4 @@
-package modeldetector
+package service
 
 import (
 	"bytes"
@@ -7,8 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"net/http"
-	"net/http/httptest"
+	"modeldetector/internal/infra"
 	"os"
 	"path/filepath"
 	"strings"
@@ -16,30 +15,30 @@ import (
 	"time"
 )
 
-func bankFixture(t *testing.T) (*Server, []byte) {
+func bankFixture(t *testing.T) (*Manager, []byte) {
 	t.Helper()
 	root := t.TempDir()
 	for _, name := range []string{"data/unified_bank.json", "templates/index.html"} {
-		raw, err := os.ReadFile(name)
+		raw, err := os.ReadFile(filepath.Join("../..", name))
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := atomicWrite(filepath.Join(root, name), raw); err != nil {
+		if err := infra.AtomicWrite(filepath.Join(root, name), raw); err != nil {
 			t.Fatal(err)
 		}
 	}
-	s, err := NewServer(root)
+	s, err := NewManager(root)
 	if err != nil {
 		t.Fatal(err)
 	}
-	raw, err := os.ReadFile("data/unified_bank.json")
+	raw, err := os.ReadFile(filepath.Join("../..", "data", "unified_bank.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	return s, raw
 }
 
-func releaseFixture(s *Server, raw []byte) (BankManifest, []byte) {
+func releaseFixture(s *Manager, raw []byte) (BankManifest, []byte) {
 	m := s.updates.current
 	data := bytes.Replace(raw, []byte(m.BuiltAt), []byte("2031-02-03T04:05:06Z"), 1)
 	m.Version++
@@ -68,7 +67,7 @@ func TestLiveBankDownload(t *testing.T) {
 }
 
 func TestBankRelease(t *testing.T) {
-	current, err := NewBankManifest("data/unified_bank.json", 1)
+	current, err := infra.NewBankManifest(filepath.Join("../..", "data", "unified_bank.json"), 1)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -76,13 +75,13 @@ func TestBankRelease(t *testing.T) {
 	if err := json.Unmarshal(bundledManifest, &bundled); err != nil || bundled != current {
 		t.Fatal("bundled manifest out of sync")
 	}
-	for _, path := range []string{"static/data/unified_bank.json", "codex-plugin/modeldetector-guard/assets/unified_bank.json"} {
+	for _, path := range []string{"../../static/data/unified_bank.json", "../../codex-plugin/modeldetector-guard/assets/unified_bank.json"} {
 		data, err := os.ReadFile(path)
 		if err != nil || fmt.Sprintf("%x", sha256.Sum256(data)) != bundled.SHA256 {
 			t.Fatal("offline snapshot mismatch", path)
 		}
 	}
-	if _, err := readBounded(strings.NewReader("too large"), 3); err == nil {
+	if _, err := infra.ReadBounded(strings.NewReader("too large"), 3); err == nil {
 		t.Fatal("missing size limit")
 	}
 }
@@ -107,43 +106,32 @@ func TestBankUpgradeAndRestart(t *testing.T) {
 		return nil, nil
 	}
 	for i := 0; i < 2; i++ {
-		w := httptest.NewRecorder()
-		req := httptest.NewRequest(http.MethodPost, "/api/bank/update", strings.NewReader("{}"))
-		req.Header.Set("Content-Type", "application/json")
-		s.Handler().ServeHTTP(w, req)
-		var result struct {
-			Version int
-			Source  string
-			Models  []struct{}
-			Error   string
+		if err := s.CheckBankUpdate(context.Background()); err != nil {
+			t.Fatal(err)
 		}
-		if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &result) != nil || result.Version != next.Version || result.Source != "cache" || len(result.Models) != next.ModelCount || result.Error != "" {
-			t.Fatal(w.Body.String())
+		status := s.BankStatus()
+		if status["version"] != next.Version || status["source"] != "cache" || status["error"] != "" {
+			t.Fatal("unexpected bank status", status)
 		}
 	}
 	if calls != 3 {
 		t.Fatal("same version triggered redownload")
 	}
-	if err := atomicWrite(s.cachePath(next.Version+1), []byte("partial write")); err != nil {
+	if err := infra.AtomicWrite(s.cachePath(next.Version+1), []byte("partial write")); err != nil {
 		t.Fatal(err)
 	}
-	restarted, err := NewServer(s.project)
+	restarted, err := NewManager(s.project)
 	if err != nil || restarted.updates.current != next || restarted.unifiedBank["built_at"] != next.BuiltAt {
 		t.Fatal("expected cached release", err)
 	}
-	h, err := StaticHandler(context.Background(), filepath.Join(s.project, "static"))
-	if err != nil {
+	active, version := restarted.ActiveBank()
+	if active["built_at"] != next.BuiltAt || version != next.Version {
+		t.Fatal("static/active bank did not serve cached release")
+	}
+	if err := infra.AtomicWrite(s.cachePath(next.Version), []byte("{}")); err != nil {
 		t.Fatal(err)
 	}
-	w := httptest.NewRecorder()
-	h.ServeHTTP(w, httptest.NewRequest("GET", "/data/unified_bank.json", nil))
-	if w.Code != 200 || !strings.Contains(w.Body.String(), next.BuiltAt) {
-		t.Fatal("static server did not serve cached bank")
-	}
-	if err := atomicWrite(s.cachePath(next.Version), []byte("{}")); err != nil {
-		t.Fatal(err)
-	}
-	fallback, err := NewServer(s.project)
+	fallback, err := NewManager(s.project)
 	if err != nil || fallback.updates.source != "bundled" {
 		t.Fatal("no fallback", err)
 	}
@@ -158,7 +146,7 @@ func TestBankUpdateFailures(t *testing.T) {
 			m, body := next, data
 			switch test {
 			case "too large":
-				m.Size = maxBankSize + 1
+				m.Size = infra.MaxBankSize + 1
 			case "same version":
 				m.Version = before.Version
 			case "rollback":
@@ -239,10 +227,10 @@ func TestBankBackgroundCheckAndLocalPriority(t *testing.T) {
 	if ctx.Err() != nil || s.updates.source != "local" || len(s.cachedVersions()) != 0 {
 		t.Fatal("in-flight download won over local data")
 	}
-	if err := atomicWrite(s.localBankFile(), raw); err != nil {
+	if err := infra.AtomicWrite(s.localBankFile(), raw); err != nil {
 		t.Fatal(err)
 	}
-	local, err := NewServer(s.project)
+	local, err := NewManager(s.project)
 	if err != nil || local.BankStatus()["auto_update"] != false || local.updates.source != "local" {
 		t.Fatal("local data not protected", err)
 	}

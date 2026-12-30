@@ -1,4 +1,4 @@
-package modeldetector
+package handler
 
 import (
 	"bufio"
@@ -15,6 +15,9 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"modeldetector/internal/engine"
+	mdl "modeldetector/internal/model"
 )
 
 const localProbeURL = "http://127.0.0.1:7860"
@@ -133,10 +136,10 @@ func (p *LocalProbeServer) selection(client string) (string, string, error) {
 	if err != nil {
 		return "", "", err
 	}
-	if len(rows) == 0 || stringValue(rows[0]["model"]) == "" {
+	if len(rows) == 0 || mdl.StringValue(rows[0]["model"]) == "" {
 		return "", "", errors.New("请先在 ZCode 中选择模型并发送一条消息")
 	}
-	parts := strings.SplitN(stringValue(rows[0]["model"]), "/", 2)
+	parts := strings.SplitN(mdl.StringValue(rows[0]["model"]), "/", 2)
 	if len(parts) != 2 {
 		return "", "", errors.New("ZCode 模型配置格式异常")
 	}
@@ -185,7 +188,7 @@ func (p *LocalProbeServer) runZCode(directory, prompt string) (string, string, e
 	if err := json.Unmarshal(output, &data); err != nil {
 		return "", "", err
 	}
-	sessionID := stringValue(data["sessionId"])
+	sessionID := mdl.StringValue(data["sessionId"])
 	if sessionID == "" {
 		return "", "", errors.New("客户端返回格式异常")
 	}
@@ -198,7 +201,7 @@ func (p *LocalProbeServer) runZCode(directory, prompt string) (string, string, e
 	if len(rows) == 0 {
 		return "", "", errors.New("未找到本轮调用记录")
 	}
-	return stringValue(rows[0]["model_id"]), stringValue(data["response"]), nil
+	return mdl.StringValue(rows[0]["model_id"]), mdl.StringValue(data["response"]), nil
 }
 
 func (p *LocalProbeServer) sample(client, model string, challenge map[string]any) (string, map[string]any, error) {
@@ -209,13 +212,13 @@ func (p *LocalProbeServer) sample(client, model string, challenge map[string]any
 	defer os.RemoveAll(directory)
 	text := ""
 	if client == "ZCode" {
-		model, text, err = p.runZCode(directory, stringValue(challenge["prompt"]))
+		model, text, err = p.runZCode(directory, mdl.StringValue(challenge["prompt"]))
 	} else {
 		ctx, cancel := context.WithTimeout(context.Background(), 180*time.Second)
 		defer cancel()
 		command := exec.CommandContext(ctx, p.codex, "exec", "--ephemeral", "--skip-git-repo-check", "-s", "read-only", "-m", model, "-")
 		command.Dir = directory
-		command.Stdin = strings.NewReader(stringValue(challenge["prompt"]))
+		command.Stdin = strings.NewReader(mdl.StringValue(challenge["prompt"]))
 		output, runErr := command.Output()
 		if runErr != nil {
 			if ctx.Err() != nil {
@@ -261,7 +264,7 @@ func (p *LocalProbeServer) probe(client string) {
 		output map[string]any
 		err    error
 	}
-	challenges := GenerateChallenges(3)
+	challenges := engine.GenerateChallenges(3)
 	replies := make(chan reply, len(challenges))
 	var workers sync.WaitGroup
 	for _, challenge := range challenges {
@@ -294,12 +297,10 @@ func (p *LocalProbeServer) probe(client string) {
 		err = errors.New("本轮调用了不同模型，无法合并")
 	}
 	if err == nil {
-		p.server.mu.RLock()
 		var result map[string]any
-		result, err = AnalyzeGlobalOutputs(outputs, p.server.unifiedBank)
-		p.server.mu.RUnlock()
+		result, err = p.server.manager.AnalyzeWithBank(outputs)
 		if err == nil {
-			if intValue(result["used_outputs"]) != 3 {
+			if mdl.IntValue(result["used_outputs"]) != 3 {
 				err = errors.New("有效回答不足 3 份，请重试")
 			} else {
 				for usedModel := range models {

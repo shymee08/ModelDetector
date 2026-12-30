@@ -1,4 +1,4 @@
-package modeldetector
+package engine
 
 import (
 	"bufio"

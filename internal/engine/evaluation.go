@@ -1,8 +1,11 @@
-package modeldetector
+package engine
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"sort"
 	"strings"
 	"sync"
@@ -186,4 +189,13 @@ func EvaluateAstra(root string, jobs int) ([]map[string]any, error) {
 		records = append(records, jobResults...)
 	}
 	return records, nil
+}
+
+// trainingPath prefers private local training files while retaining pre-upgrade data.
+func trainingPath(project, name string) string {
+	local := filepath.Join(project, "data", "local", name)
+	if _, err := os.Stat(local); !errors.Is(err, os.ErrNotExist) {
+		return local
+	}
+	return filepath.Join(project, "data", name)
 }

@@ -1,4 +1,4 @@
-package modeldetector
+package engine
 
 import (
 	"encoding/json"
@@ -117,7 +117,7 @@ func TestSelectiveDecision(t *testing.T) {
 }
 
 func TestPythonPortableParity(t *testing.T) {
-	raw, err := os.ReadFile("data/unified_bank.json")
+	raw, err := os.ReadFile("../../data/unified_bank.json")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -156,7 +156,7 @@ func TestPythonPortableParity(t *testing.T) {
 }
 
 func TestPythonPortableParityK124(t *testing.T) {
-	raw, err := os.ReadFile("data/unified_bank.json")
+	raw, err := os.ReadFile("../../data/unified_bank.json")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -223,7 +223,7 @@ func TestRealPortableBankK123Plus(t *testing.T) {
 	if testing.Short() {
 		t.Skip("skipping full portable-bank inference in short mode")
 	}
-	raw, err := os.ReadFile("data/unified_bank.json")
+	raw, err := os.ReadFile("../../data/unified_bank.json")
 	if err != nil {
 		t.Fatal(err)
 	}

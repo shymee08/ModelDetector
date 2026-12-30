@@ -1,4 +1,4 @@
-package modeldetector
+package service
 
 import (
 	"bytes"
@@ -8,10 +8,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"math"
-	mathrand "math/rand"
-	"net/http"
+	"modeldetector/internal/engine"
+	"modeldetector/internal/infra"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -21,32 +20,21 @@ import (
 )
 
 const (
-	// APIFormatAuto probes OpenAI first and Anthropic second.
-	APIFormatAuto      = "auto"
-	APIFormatOpenAI    = "openai"
-	APIFormatAnthropic = "anthropic"
-
 	DefaultDataFile = "data/gpt_reference.jsonl"
 	DefaultBankFile = "data/gpt_bank.json"
 	DefaultBankID   = "reference-bank"
 
-	DefaultUpstreamUserAgent = "Codex Desktop/0.147.0-alpha.1.2 (Windows 10.0.26200; x86_64) unknown (codex_exec; 0.147.0-alpha.1.2)"
-	defaultMaxAttempts       = 3
-	defaultRetryBaseDelay    = time.Second
-	defaultUpstreamTimeout   = 240 * time.Second
+	APIFormatAuto            = infra.APIFormatAuto
+	APIFormatOpenAI          = infra.APIFormatOpenAI
+	APIFormatAnthropic       = infra.APIFormatAnthropic
+	DefaultUpstreamUserAgent = infra.DefaultUpstreamUserAgent
 )
 
-var retryableHTTPStatus = map[int]bool{
-	http.StatusRequestTimeout:      true,
-	http.StatusTooManyRequests:     true,
-	http.StatusInternalServerError: true,
-	http.StatusBadGateway:          true,
-	http.StatusServiceUnavailable:  true,
-	http.StatusGatewayTimeout:      true,
-}
+type CompletionClient = infra.CompletionClient
+type CompletionRequest = infra.CompletionRequest
 
-// EnrollmentStore identifies the JSONL response log and the bank rebuilt from it.
-// Empty fields use the same defaults as enrollment.py.
+func CompletionURL(baseURL, apiFormat string) string { return infra.CompletionURL(baseURL, apiFormat) }
+
 type EnrollmentStore struct {
 	DataFile string
 	BankFile string
@@ -64,362 +52,6 @@ func (s EnrollmentStore) withDefaults() EnrollmentStore {
 		s.BankID = DefaultBankID
 	}
 	return s
-}
-
-// CompletionRequest describes one logical completion. In auto mode each protocol
-// has its own retry sequence, just as in the Python implementation.
-type CompletionRequest struct {
-	BaseURL      string
-	APIKey       string
-	APIModel     string
-	Prompt       string
-	Temperature  *float64
-	APIFormat    string
-	SystemPrompt string
-}
-
-// CompletionClient controls upstream HTTP behavior. A zero value is usable.
-// Set RetryBaseDelay to a negative duration to disable retry delays (useful in tests).
-type CompletionClient struct {
-	HTTPClient     *http.Client
-	Timeout        time.Duration
-	MaxAttempts    int
-	RetryBaseDelay time.Duration
-}
-
-func (c *CompletionClient) httpClient() *http.Client {
-	if c != nil && c.HTTPClient != nil {
-		return c.HTTPClient
-	}
-	return http.DefaultClient
-}
-
-func (c *CompletionClient) timeout() time.Duration {
-	if c != nil && c.Timeout > 0 {
-		return c.Timeout
-	}
-	return defaultUpstreamTimeout
-}
-
-func (c *CompletionClient) maxAttempts() int {
-	if c != nil && c.MaxAttempts > 0 {
-		return c.MaxAttempts
-	}
-	return defaultMaxAttempts
-}
-
-func (c *CompletionClient) retryBaseDelay() time.Duration {
-	if c != nil && c.RetryBaseDelay != 0 {
-		return c.RetryBaseDelay
-	}
-	return defaultRetryBaseDelay
-}
-
-// UpstreamUserAgent resolves the environment overrides in their original order.
-func UpstreamUserAgent() string {
-	if value := strings.TrimSpace(os.Getenv("MODELDETECTOR_USER_AGENT")); value != "" {
-		return value
-	}
-	if value := strings.TrimSpace(os.Getenv("GPT56_USER_AGENT")); value != "" {
-		return value
-	}
-	return DefaultUpstreamUserAgent
-}
-
-// CompletionURL appends only the missing protocol-specific endpoint components.
-func CompletionURL(baseURL, apiFormat string) string {
-	normalized := strings.TrimRight(baseURL, "/")
-	if apiFormat == APIFormatAnthropic {
-		if strings.HasSuffix(normalized, "/messages") {
-			return normalized
-		}
-		if strings.HasSuffix(normalized, "/v1") {
-			return normalized + "/messages"
-		}
-		return normalized + "/v1/messages"
-	}
-	if strings.HasSuffix(normalized, "/chat/completions") {
-		return normalized
-	}
-	if strings.HasSuffix(normalized, "/v1") {
-		return normalized + "/chat/completions"
-	}
-	return normalized + "/v1/chat/completions"
-}
-
-// RequestCompletion uses a default CompletionClient.
-func RequestCompletion(ctx context.Context, request CompletionRequest) (string, error) {
-	return (&CompletionClient{}).RequestCompletion(ctx, request)
-}
-
-// RequestCompletion executes a completion with retry, timeout and optional
-// OpenAI-to-Anthropic protocol probing.
-func (c *CompletionClient) RequestCompletion(ctx context.Context, request CompletionRequest) (string, error) {
-	format := request.APIFormat
-	if format == "" {
-		format = APIFormatAuto
-	}
-	if format != APIFormatAuto {
-		if format != APIFormatOpenAI && format != APIFormatAnthropic {
-			return "", fmt.Errorf("未知接口格式：%s", format)
-		}
-		return c.requestCompletionFormat(ctx, request, format)
-	}
-
-	errorsByFormat := make([]string, 0, 2)
-	for _, candidate := range []string{APIFormatOpenAI, APIFormatAnthropic} {
-		text, err := c.requestCompletionFormat(ctx, request, candidate)
-		if err == nil {
-			return text, nil
-		}
-		if ctx.Err() != nil {
-			return "", ctx.Err()
-		}
-		errorsByFormat = append(errorsByFormat, candidate+": "+err.Error())
-	}
-	return "", fmt.Errorf("接口格式自动探测失败；%s", strings.Join(errorsByFormat, "；"))
-}
-
-func (c *CompletionClient) requestCompletionFormat(ctx context.Context, request CompletionRequest, apiFormat string) (string, error) {
-	bodyData := make(map[string]any)
-	headers := make(http.Header)
-	headers.Set("Content-Type", "application/json")
-	headers.Set("Accept", "application/json")
-	headers.Set("User-Agent", UpstreamUserAgent())
-
-	messages := make([]map[string]any, 0, 2)
-	if apiFormat == APIFormatAnthropic {
-		bodyData["model"] = request.APIModel
-		bodyData["max_tokens"] = 4096
-		bodyData["messages"] = []map[string]any{{"role": "user", "content": request.Prompt}}
-		if request.SystemPrompt != "" {
-			bodyData["system"] = request.SystemPrompt
-		}
-		headers.Set("x-api-key", request.APIKey)
-		headers.Set("Authorization", "Bearer "+request.APIKey)
-		headers.Set("anthropic-version", "2023-06-01")
-	} else {
-		if request.SystemPrompt != "" {
-			messages = append(messages, map[string]any{"role": "system", "content": request.SystemPrompt})
-		}
-		messages = append(messages, map[string]any{"role": "user", "content": request.Prompt})
-		bodyData["model"] = request.APIModel
-		bodyData["messages"] = messages
-		headers.Set("Authorization", "Bearer "+request.APIKey)
-	}
-	if request.Temperature != nil {
-		bodyData["temperature"] = *request.Temperature
-	}
-
-	body, err := json.Marshal(bodyData)
-	if err != nil {
-		return "", fmt.Errorf("编码请求失败：%w", err)
-	}
-	url := CompletionURL(request.BaseURL, apiFormat)
-	maxAttempts := c.maxAttempts()
-	for attempt := 1; attempt <= maxAttempts; attempt++ {
-		attemptCtx, cancel := context.WithTimeout(ctx, c.timeout())
-		httpRequest, requestErr := http.NewRequestWithContext(attemptCtx, http.MethodPost, url, bytes.NewReader(body))
-		if requestErr != nil {
-			cancel()
-			return "", fmt.Errorf("无法创建接口请求：%w", requestErr)
-		}
-		httpRequest.Header = headers.Clone()
-		response, requestErr := c.httpClient().Do(httpRequest)
-		if requestErr != nil {
-			cancel()
-			if ctx.Err() != nil {
-				return "", ctx.Err()
-			}
-			if attempt < maxAttempts {
-				if err := sleepBeforeRetry(ctx, c.retryBaseDelay(), attempt); err != nil {
-					return "", err
-				}
-				continue
-			}
-			return "", fmt.Errorf("无法连接接口：%v%s", requestErr, retriedSuffix(attempt))
-		}
-
-		responseBody, readErr := io.ReadAll(response.Body)
-		closeErr := response.Body.Close()
-		cancel()
-		if readErr != nil {
-			if ctx.Err() != nil {
-				return "", ctx.Err()
-			}
-			if attempt < maxAttempts {
-				if err := sleepBeforeRetry(ctx, c.retryBaseDelay(), attempt); err != nil {
-					return "", err
-				}
-				continue
-			}
-			return "", fmt.Errorf("无法读取接口响应：%w%s", readErr, retriedSuffix(attempt))
-		}
-		if closeErr != nil {
-			return "", fmt.Errorf("关闭接口响应失败：%w", closeErr)
-		}
-
-		if response.StatusCode < 200 || response.StatusCode >= 300 {
-			message := compactUpstreamError(strings.TrimSpace(string(responseBody)), http.StatusText(response.StatusCode))
-			if attempt < maxAttempts && retryableHTTPStatus[response.StatusCode] {
-				if err := sleepBeforeRetry(ctx, c.retryBaseDelay(), attempt); err != nil {
-					return "", err
-				}
-				continue
-			}
-			return "", fmt.Errorf("HTTP %d: %s%s", response.StatusCode, message, retriedSuffix(attempt))
-		}
-
-		var payload map[string]any
-		if err := json.Unmarshal(responseBody, &payload); err != nil {
-			return "", fmt.Errorf("解析接口响应失败：%w", err)
-		}
-		return decodeCompletionPayload(payload, apiFormat)
-	}
-	return "", errors.New("上游请求未返回结果")
-}
-
-func retriedSuffix(attempt int) string {
-	if attempt <= 1 {
-		return ""
-	}
-	return fmt.Sprintf("（已自动重试 %d 次）", attempt-1)
-}
-
-func sleepBeforeRetry(ctx context.Context, base time.Duration, attempt int) error {
-	if base < 0 {
-		return nil
-	}
-	delay := base*time.Duration(attempt) + time.Duration(mathrand.Float64()*float64(500*time.Millisecond))
-	timer := time.NewTimer(delay)
-	defer timer.Stop()
-	select {
-	case <-ctx.Done():
-		return ctx.Err()
-	case <-timer.C:
-		return nil
-	}
-}
-
-func looksLikeWAFBlock(text string) bool {
-	lowered := strings.ToLower(text)
-	for _, marker := range []string{"cloudflare", "just a moment", "cf-ray", "access denied", "attention required"} {
-		if strings.Contains(lowered, marker) {
-			return true
-		}
-	}
-	return false
-}
-
-func compactUpstreamError(details, fallback string) string {
-	text := strings.TrimSpace(details)
-	if text == "" {
-		text = strings.TrimSpace(fallback)
-	}
-	if text == "" {
-		return "上游接口返回错误"
-	}
-	if looksLikeWAFBlock(text) {
-		return "请求被上游网关拦截（Cloudflare/WAF 拦截页）。请确认 base_url 指向 API 端点而非网页地址、API Key 有效，或该服务是否限制当前网络/IP"
-	}
-	if strings.HasPrefix(text, "<") || (!strings.Contains(text, "{") && strings.Contains(strings.ToLower(text), "html")) {
-		return truncateRunes(text, 200)
-	}
-	var payload any
-	if json.Unmarshal([]byte(text), &payload) == nil {
-		if object, ok := payload.(map[string]any); ok {
-			if upstreamError, exists := object["error"]; exists {
-				switch value := upstreamError.(type) {
-				case map[string]any:
-					if message, ok := value["message"].(string); ok && message != "" {
-						return message
-					}
-					encoded, _ := json.Marshal(value)
-					return string(encoded)
-				case nil:
-				case string:
-					if value != "" {
-						return value
-					}
-				default:
-					return fmt.Sprint(value)
-				}
-			}
-			encoded, _ := json.Marshal(object)
-			return truncateRunes(string(encoded), 500)
-		}
-	}
-	return truncateRunes(text, 500)
-}
-
-func truncateRunes(text string, limit int) string {
-	runes := []rune(text)
-	if len(runes) <= limit {
-		return text
-	}
-	return string(runes[:limit])
-}
-
-func decodeCompletionPayload(payload map[string]any, apiFormat string) (string, error) {
-	if apiFormat == APIFormatAnthropic {
-		blocks, ok := payload["content"].([]any)
-		if !ok {
-			return "", errors.New("Anthropic 响应缺少 content")
-		}
-		var content strings.Builder
-		for _, item := range blocks {
-			block, ok := item.(map[string]any)
-			if !ok || block["type"] != "text" {
-				continue
-			}
-			if text, ok := block["text"].(string); ok {
-				content.WriteString(text)
-			}
-		}
-		switch payload["stop_reason"] {
-		case "refusal":
-			return "", errors.New("模型拒绝生成，本次回答不计入")
-		case "max_tokens":
-			return "", errors.New("回答因 max_tokens 截断，本次回答不计入")
-		}
-		return content.String(), nil
-	}
-
-	choices, ok := payload["choices"].([]any)
-	if !ok || len(choices) == 0 {
-		return "", errors.New("OpenAI 响应缺少 choices")
-	}
-	choice, ok := choices[0].(map[string]any)
-	if !ok {
-		return "", errors.New("OpenAI 响应 choice 格式无效")
-	}
-	message, ok := choice["message"].(map[string]any)
-	if !ok {
-		return "", errors.New("OpenAI 响应缺少 message")
-	}
-	var content string
-	switch value := message["content"].(type) {
-	case string:
-		content = value
-	case []any:
-		var joined strings.Builder
-		for _, item := range value {
-			if part, ok := item.(map[string]any); ok {
-				if text, ok := part["text"].(string); ok {
-					joined.WriteString(text)
-				}
-			}
-		}
-		content = joined.String()
-	case nil:
-		content = "None"
-	default:
-		content = fmt.Sprint(value)
-	}
-	if finishReason, ok := choice["finish_reason"].(string); ok && (finishReason == "length" || finishReason == "content_filter") {
-		return "", fmt.Errorf("回答未正常完成（%s），本次回答不计入", finishReason)
-	}
-	return content, nil
 }
 
 // SuiteChallenge is one canonical enrollment challenge.
@@ -569,7 +201,7 @@ func MakeRow(modelLabel, text, condition, challengeID string, options ...RowOpti
 	if len(options) == 1 {
 		option = options[0]
 	}
-	numbers := ParseNumbers(text)
+	numbers := engine.ParseNumbers(text)
 	threshold := 80
 	if option.ExpectedCount != 0 {
 		threshold = int(math.Max(80, math.Ceil(float64(option.ExpectedCount)*0.55)))
@@ -601,7 +233,7 @@ func MakeRow(modelLabel, text, condition, challengeID string, options ...RowOpti
 	if temperature == nil {
 		temperature = "unknown"
 	}
-	promptKey := CanonicalSuitePromptKeys[challengeID]
+	promptKey := engine.CanonicalSuitePromptKeys[challengeID]
 	if promptKey == "" {
 		promptKey = condition + "::" + challengeID
 	}
@@ -750,36 +382,7 @@ func AppendRows(rows []map[string]any, dataFile string) error {
 }
 
 func appendRowsUnlocked(rows []map[string]any, dataFile string) error {
-	if err := os.MkdirAll(filepath.Dir(dataFile), 0o755); err != nil {
-		return fmt.Errorf("创建数据目录失败：%w", err)
-	}
-	file, err := os.OpenFile(dataFile, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644)
-	if err != nil {
-		return fmt.Errorf("打开 JSONL 失败：%w", err)
-	}
-	var buffer bytes.Buffer
-	encoder := json.NewEncoder(&buffer)
-	encoder.SetEscapeHTML(false)
-	for _, row := range rows {
-		if err := encoder.Encode(row); err != nil {
-			_ = file.Close()
-			return fmt.Errorf("编码 JSONL 行失败：%w", err)
-		}
-	}
-	if buffer.Len() > 0 {
-		written, writeErr := file.Write(buffer.Bytes())
-		if writeErr == nil && written != buffer.Len() {
-			writeErr = io.ErrShortWrite
-		}
-		if writeErr != nil {
-			_ = file.Close()
-			return fmt.Errorf("写入 JSONL 失败：%w", writeErr)
-		}
-	}
-	if err := file.Close(); err != nil {
-		return fmt.Errorf("关闭 JSONL 失败：%w", err)
-	}
-	return nil
+	return infra.AppendJSONLRows(rows, dataFile)
 }
 
 // RebuildBank reads valid JSONL rows, rebuilds the bank and writes compact JSON.
@@ -795,7 +398,7 @@ func rebuildBankUnlocked(dataFile, bankFile string) (map[string]any, error) {
 	if err != nil {
 		return nil, err
 	}
-	bank, err := BuildBank(rows)
+	bank, err := engine.BuildBank(rows)
 	if err != nil {
 		return nil, fmt.Errorf("重建指纹库失败：%w", err)
 	}
@@ -825,84 +428,11 @@ func rebuildBankUnlocked(dataFile, bankFile string) (map[string]any, error) {
 }
 
 func readJSONObjectIfExists(path string) (map[string]any, error) {
-	data, err := os.ReadFile(path)
-	if errors.Is(err, os.ErrNotExist) {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, fmt.Errorf("读取已有指纹库失败：%w", err)
-	}
-	var object map[string]any
-	if err := json.Unmarshal(data, &object); err != nil {
-		return nil, fmt.Errorf("解析已有指纹库失败：%w", err)
-	}
-	return object, nil
-}
-
-func enrollmentJSONTruthy(value any) bool {
-	switch typed := value.(type) {
-	case nil:
-		return false
-	case bool:
-		return typed
-	case string:
-		return typed != ""
-	case json.Number:
-		parsed, err := typed.Float64()
-		return err == nil && parsed != 0
-	case float64:
-		return typed != 0
-	case []any:
-		return len(typed) != 0
-	case map[string]any:
-		return len(typed) != 0
-	default:
-		return true
-	}
+	return infra.ReadJSONObjectIfExists(path)
 }
 
 func readEnrollmentRows(path string) ([]map[string]any, error) {
-	file, err := os.Open(path)
-	if errors.Is(err, os.ErrNotExist) {
-		return []map[string]any{}, nil
-	}
-	if err != nil {
-		return nil, fmt.Errorf("读取 JSONL 失败：%w", err)
-	}
-	defer file.Close()
-	decoder := json.NewDecoder(file)
-	decoder.UseNumber()
-	rows := make([]map[string]any, 0)
-	for {
-		var row map[string]any
-		if err := decoder.Decode(&row); err != nil {
-			if errors.Is(err, io.EOF) {
-				break
-			}
-			return nil, fmt.Errorf("解析 JSONL 失败：%w", err)
-		}
-		if valid, exists := row["strict_valid"]; exists && !enrollmentJSONTruthy(valid) {
-			continue
-		}
-		text, ok := row["text"].(string)
-		if !ok {
-			return nil, errors.New("解析 JSONL 失败：text 必须是字符串")
-		}
-		numbers := ParseNumbers(text)
-		if len(numbers) < 20 {
-			continue
-		}
-		counts := make([]int, 355)
-		for _, number := range numbers {
-			if number >= 1 && number <= 355 {
-				counts[number-1]++
-			}
-		}
-		row["numbers"] = numbers
-		row["counts"] = counts
-		rows = append(rows, row)
-	}
-	return rows, nil
+	return infra.ReadEnrollmentRows(path)
 }
 
 // EnrollManual imports blocks separated by a line containing ===OUTPUT===.
@@ -994,7 +524,7 @@ func TestAutomatic(ctx context.Context, request AutomaticTestRequest) (map[strin
 		workerLimit = 3
 	}
 	workerLimit = int(math.Max(1, math.Min(float64(workerLimit), maxAttempts)))
-	challenges := GenerateChallenges(maxAttempts)
+	challenges := engine.GenerateChallenges(maxAttempts)
 	if len(challenges) < maxAttempts {
 		return nil, fmt.Errorf("挑战生成不足：%d/%d", len(challenges), maxAttempts)
 	}
@@ -1036,7 +566,7 @@ func TestAutomatic(ctx context.Context, request AutomaticTestRequest) (map[strin
 				if err == nil {
 					expected := enrollmentIntValue(challenge["expected_count"])
 					minimum := int(math.Max(80, math.Ceil(float64(expected)*0.55)))
-					parsedCount := len(ParseNumbers(text))
+					parsedCount := len(engine.ParseNumbers(text))
 					if parsedCount >= minimum {
 						results <- automaticProbeResult{index: index, text: text}
 						return
@@ -1065,7 +595,7 @@ func TestAutomatic(ctx context.Context, request AutomaticTestRequest) (map[strin
 	if ctx.Err() != nil {
 		return nil, ctx.Err()
 	}
-	result, err := AnalyzeGlobalOutputs(outputs, request.Bank)
+	result, err := engine.AnalyzeGlobalOutputs(outputs, request.Bank)
 	if err != nil {
 		return nil, err
 	}

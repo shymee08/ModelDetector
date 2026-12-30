@@ -6,11 +6,11 @@ import (
 	"log"
 	"os"
 
-	"modeldetector"
+	"modeldetector/internal/engine"
 )
 
 func main() {
-	bank, err := modeldetector.LoadBank("data/unified_bank.json")
+	bank, err := engine.LoadBank("data/unified_bank.json")
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -22,7 +22,7 @@ func main() {
 	}
 	results := make([]map[string]any, len(packets))
 	for i, packet := range packets {
-		results[i], err = modeldetector.AnalyzeGlobalOutputs(packet.Outputs, bank)
+		results[i], err = engine.AnalyzeGlobalOutputs(packet.Outputs, bank)
 		if err != nil {
 			log.Fatalf("packet %d: %v", i, err)
 		}

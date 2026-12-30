@@ -1,4 +1,4 @@
-package modeldetector
+package handler
 
 import (
 	"net/http"
@@ -8,7 +8,7 @@ import (
 )
 
 func TestServerReadOnlyRoutes(t *testing.T) {
-	server, err := NewServer(".")
+	server, err := NewServer("../..")
 	if err != nil {
 		t.Fatal(err)
 	}
