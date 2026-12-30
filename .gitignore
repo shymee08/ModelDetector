@@ -1,10 +1,33 @@
+# OS and editor files
+.DS_Store
+.idea/
+.vscode/
+
+# AI agent local configuration
+.agents/
+.comate/
+
+# Python caches and virtual environments
 __pycache__/
+*.py[cod]
 .pytest_cache/
-*.pyc
-*.log
 .venv/
+venv/
+
+# Node dependencies and logs
 node_modules/
+*.log
+
+# Local identity and secrets
 .identity.*
+
+# Go build and test artifacts
 /modeldetector
+*.exe
+*.test
+*.out
+coverage.out
+
+# Local fingerprint data and downloaded bank caches
 /data/local/
 /data/.updates/
