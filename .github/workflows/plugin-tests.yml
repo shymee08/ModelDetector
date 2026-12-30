@@ -1,4 +1,4 @@
-name: ModelTrace Guard tests
+name: ModelDetector Guard tests
 on:
   push:
     paths: ['codex-plugin/**', '.agents/plugins/marketplace.json', 'static/fingerprint-core.js', 'static/styles.css', 'static/result-view.js', 'fingerprint.py', 'v6_portable.py', 'v6_builder.py', 'bank_builder.py', 'rebuild_unified_bank.py', 'data/gpt_bank.json', 'data/gpt_reference.jsonl', 'data/claude_reference.jsonl', 'data/unified_bank.json', 'static/data/unified_bank.json', '.github/workflows/plugin-tests.yml']
@@ -27,6 +27,6 @@ jobs:
       - run: node codex-plugin/verify-parity.mjs
         env:
           OPENBLAS_NUM_THREADS: '1'
-      - run: node --test --test-concurrency=1 codex-plugin/modeltrace-guard/tests/*.test.mjs
+      - run: node --test --test-concurrency=1 codex-plugin/modeldetector-guard/tests/*.test.mjs
       - name: Ensure bundled assets match the current bank and scorer
-        run: git diff --exit-code -- codex-plugin/modeltrace-guard/assets codex-plugin/modeltrace-guard/scripts/fingerprint-core.mjs codex-plugin/modeltrace-guard/web/modeltrace.css
+        run: git diff --exit-code -- codex-plugin/modeldetector-guard/assets codex-plugin/modeldetector-guard/scripts/fingerprint-core.mjs codex-plugin/modeldetector-guard/web/modeldetector.css

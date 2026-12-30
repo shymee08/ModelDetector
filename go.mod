@@ -1,4 +1,4 @@
-module modeltrace
+module modeldetector
 
 go 1.23.0
 

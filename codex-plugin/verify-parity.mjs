@@ -4,7 +4,7 @@ import { readFile } from 'node:fs/promises';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
-import { loadArtifacts } from './modeltrace-guard/scripts/guard.mjs';
+import { loadArtifacts } from './modeldetector-guard/scripts/guard.mjs';
 
 const repo = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const rows = (await readFile(path.join(repo, 'data', 'gpt_reference.jsonl'), 'utf8')).trim().split('\n').map((line) => JSON.parse(line));
@@ -25,7 +25,7 @@ for (const packet of expandedPackets.values()) {
   assert.equal(packet.outputs.length, 3);
   cases.push(packet);
 }
-const python = spawnSync(process.env.MODELTRACE_PYTHON || 'python', ['-c',
+const python = spawnSync(process.env.MODELDETECTOR_PYTHON || 'python', ['-c',
   'import json,sys; from fingerprint import analyze_global_outputs; bank=json.load(open("data/unified_bank.json",encoding="utf-8")); print(json.dumps([analyze_global_outputs(case["outputs"],bank) for case in json.load(sys.stdin)]))',
 ], { cwd: repo, input: JSON.stringify(cases), encoding: 'utf8', maxBuffer: 8 * 1024 * 1024, timeout: 90000,
   env: { ...process.env, PYTHONUTF8: '1' } });

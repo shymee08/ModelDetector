@@ -1,4 +1,4 @@
-package modeltrace
+package modeldetector
 
 import (
 	"bytes"
@@ -117,7 +117,7 @@ func (c *CompletionClient) retryBaseDelay() time.Duration {
 
 // UpstreamUserAgent resolves the environment overrides in their original order.
 func UpstreamUserAgent() string {
-	if value := strings.TrimSpace(os.Getenv("MODELTRACE_USER_AGENT")); value != "" {
+	if value := strings.TrimSpace(os.Getenv("MODELDETECTOR_USER_AGENT")); value != "" {
 		return value
 	}
 	if value := strings.TrimSpace(os.Getenv("GPT56_USER_AGENT")); value != "" {

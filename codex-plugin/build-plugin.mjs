@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repo = path.dirname(here);
-const plugin = path.join(here, 'modeltrace-guard');
+const plugin = path.join(here, 'modeldetector-guard');
 const hash = (data) => createHash('sha256').update(data).digest('hex');
 const sourceFiles = await Promise.all([
   readFile(path.join(repo, 'data', 'unified_bank.json')),
@@ -22,9 +22,9 @@ await Promise.all([
   writeFile(path.join(plugin, 'assets', 'unified_bank.json'), bank),
   writeFile(path.join(plugin, 'scripts', 'fingerprint-core.mjs'), scorer),
   writeFile(path.join(plugin, 'LICENSE'), license),
-  writeFile(path.join(plugin, 'web', 'modeltrace.css'), sharedStyles),
+  writeFile(path.join(plugin, 'web', 'modeldetector.css'), sharedStyles),
   writeFile(path.join(plugin, 'assets', 'provenance.json'), JSON.stringify({
-    source: 'ModelTrace unified fingerprint library',
+    source: 'ModelDetector unified fingerprint library',
     normalization: 'UTF-8 with LF line endings',
     bankPath: 'data/unified_bank.json', scorerPath: 'static/fingerprint-core.js',
     bankSha256: hash(bank), scorerSha256: hash(scorer), bankBuiltAt: JSON.parse(bank).built_at,
@@ -33,12 +33,12 @@ await Promise.all([
   }, null, 2) + '\n'),
 ]);
 if (process.argv.includes('--deploy-personal')) {
-  const target = path.join(homedir(), 'plugins', 'modeltrace-guard');
+  const target = path.join(homedir(), 'plugins', 'modeldetector-guard');
   // Refuse to overwrite an unrelated directory. Marketplace creation is handled by Codex's scaffold helper.
   let existing;
   try { existing = JSON.parse(await readFile(path.join(target, '.codex-plugin', 'plugin.json'), 'utf8')); }
   catch (error) { if (error.code !== 'ENOENT') throw error; }
-  if (!existing || existing.name !== 'modeltrace-guard') throw new Error('First create a personal modeltrace-guard scaffold/marketplace, then deploy');
+  if (!existing || existing.name !== 'modeldetector-guard') throw new Error('First create a personal modeldetector-guard scaffold/marketplace, then deploy');
   await cp(plugin, target, { recursive: true, force: true });
   process.stdout.write(`Deployed personal source: ${target}\n`);
 }

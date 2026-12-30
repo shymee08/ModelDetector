@@ -1,4 +1,4 @@
-package modeltrace
+package modeldetector
 
 import (
 	"bufio"
@@ -202,7 +202,7 @@ func (p *LocalProbeServer) runZCode(directory, prompt string) (string, string, e
 }
 
 func (p *LocalProbeServer) sample(client, model string, challenge map[string]any) (string, map[string]any, error) {
-	directory, err := os.MkdirTemp("", "modeltrace-probe-")
+	directory, err := os.MkdirTemp("", "modeldetector-probe-")
 	if err != nil {
 		return "", nil, err
 	}
@@ -384,9 +384,9 @@ func (p *LocalProbeServer) handleProbe(w http.ResponseWriter, r *http.Request) {
 
 const identityPage = `<!doctype html>
 <html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>ModelTrace 本地身份探测</title><style>
+<title>ModelDetector 本地身份探测</title><style>
 body{font:15px/1.6 system-ui,sans-serif;max-width:980px;margin:40px auto;padding:0 20px;color:#20242a;background:#f6f7f9}h1{font-size:26px}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:18px}.card{background:white;border:1px solid #dde1e6;border-radius:12px;padding:20px}button{background:#20242a;color:white;border:0;border-radius:7px;padding:9px 16px;cursor:pointer}button:disabled{opacity:.5}.muted{color:#69717d}.error{color:#b42318}.record{border-top:1px solid #eee;padding:8px 0}code{word-break:break-all}
-</style></head><body><h1>ModelTrace 本地身份探测</h1><p class="muted">直接调用本机 Codex / ZCode，三次回答全部有效且实际模型一致时才生成记录。</p>
+</style></head><body><h1>ModelDetector 本地身份探测</h1><p class="muted">直接调用本机 Codex / ZCode，三次回答全部有效且实际模型一致时才生成记录。</p>
 <p><button id="all">探测全部客户端</button> <span id="message" class="muted"></span></p><main class="grid" id="clients"></main>
 <script>
 const clients=['Codex','ZCode'];

@@ -1,4 +1,4 @@
-package modeltrace
+package modeldetector
 
 import (
 	"bufio"

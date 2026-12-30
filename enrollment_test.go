@@ -1,4 +1,4 @@
-package modeltrace
+package modeldetector
 
 import (
 	"bufio"
@@ -118,7 +118,7 @@ func TestCompletionURL(t *testing.T) {
 }
 
 func TestRequestCompletionOpenAIProtocol(t *testing.T) {
-	t.Setenv("MODELTRACE_USER_AGENT", "")
+	t.Setenv("MODELDETECTOR_USER_AGENT", "")
 	t.Setenv("GPT56_USER_AGENT", "")
 	temperature := 0.25
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

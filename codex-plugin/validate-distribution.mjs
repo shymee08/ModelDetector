@@ -2,14 +2,14 @@ import assert from 'node:assert/strict';
 import { readFile, access } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
-import { CODEX_CLIENT_INFO } from './modeltrace-guard/scripts/app-server-client.mjs';
+import { CODEX_CLIENT_INFO } from './modeldetector-guard/scripts/app-server-client.mjs';
 
 const repository = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const marketplace = JSON.parse(await readFile(path.join(repository, '.agents/plugins/marketplace.json'), 'utf8'));
-assert.equal(marketplace.name, 'modeltrace');
-const entry = marketplace.plugins.find((plugin) => plugin.name === 'modeltrace-guard');
+assert.equal(marketplace.name, 'modeldetector');
+const entry = marketplace.plugins.find((plugin) => plugin.name === 'modeldetector-guard');
 assert.ok(entry); assert.equal(entry.source.source, 'local');
-assert.equal(entry.source.path, './codex-plugin/modeltrace-guard');
+assert.equal(entry.source.path, './codex-plugin/modeldetector-guard');
 assert.equal(entry.policy.installation, 'AVAILABLE'); assert.equal(entry.policy.authentication, 'ON_INSTALL');
 assert.ok(entry.category);
 const root = path.resolve(repository, entry.source.path);
@@ -20,6 +20,6 @@ const packageInfo = JSON.parse(await readFile(path.join(root, 'package.json'), '
 assert.equal(packageInfo.name, manifest.name);
 assert.equal(packageInfo.version, manifest.version, 'Package and plugin manifest versions must match');
 assert.equal(CODEX_CLIENT_INFO.version, manifest.version, 'Codex client and plugin manifest versions must match');
-await access(path.join(root, manifest.skills, 'modeltrace-guard', 'SKILL.md'));
+await access(path.join(root, manifest.skills, 'modeldetector-guard', 'SKILL.md'));
 assert.ok(JSON.parse(await readFile(path.join(root, 'hooks/hooks.json'), 'utf8')).hooks.PreToolUse);
 process.stdout.write(JSON.stringify({ valid: true, marketplace: marketplace.name, plugin: manifest.name, version: manifest.version, source: entry.source.path }) + '\n');

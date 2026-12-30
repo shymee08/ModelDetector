@@ -1,6 +1,8 @@
-# ModelTrace
+# ModelDetector
 
-ModelTrace 是一个本地运行的主动模型归因工具。它通过三条独立的长整数生成挑战提取多视角输出指纹，在统一候选库中自动判断模型家族和具体版本，并对未收录的库外模型自动拒绝归因。
+[GitHub - Cook030/ModelDetector](https://github.com/Cook030/ModelDetector)
+
+ModelDetector 是一个本地运行的主动模型归因工具。它通过三条独立的长整数生成挑战提取多视角输出指纹，在统一候选库中自动判断模型家族和具体版本，并对未收录的库外模型自动拒绝归因。
 
 ## 运行
 
@@ -9,24 +11,24 @@ ModelTrace 是一个本地运行的主动模型归因工具。它通过三条独
 需要 Go 1.22 或更高版本：
 
 ```sh
-go run ./cmd/modeltrace
+go run ./cmd/modeldetector
 ```
 
 页面地址为 `http://127.0.0.1:7860/`。也可以先构建独立可执行文件：
 
 ```sh
-go build -o modeltrace ./cmd/modeltrace
-./modeltrace
+go build -o modeldetector ./cmd/modeldetector
+./modeldetector
 ```
 
-本地 Codex / ZCode 身份探测模式使用 `./modeltrace probe`（或 `go run ./cmd/modeltrace probe`）。该模式读取本机客户端配置并调用相应 CLI；ZCode 模型记录查询还需要系统提供 `sqlite3` 命令。
+本地 Codex / ZCode 身份探测模式使用 `./modeldetector probe`（或 `go run ./cmd/modeldetector probe`）。该模式读取本机客户端配置并调用相应 CLI；ZCode 模型记录查询还需要系统提供 `sqlite3` 命令。
 
 ### 纯静态浏览器本地版（GitHub Pages）
 
 `static/index.html` 是不依赖后端的手动测试版本，特征提取、归因计算和指纹库读取都在浏览器本地完成：
 
 ```sh
-go run ./cmd/modeltrace static
+go run ./cmd/modeldetector static
 ```
 
 ## 使用
@@ -47,13 +49,13 @@ API Key 只用于当前页面发起请求，不写入磁盘。
 
 当 GPT-6.2 Astra 与 GPT-6.3 Astra 交替排在第一时，请先确认同一模型和推理强度下的三条独立回答均已计入。向项目反馈时可以使用“复制诊断摘要”，并另附推理强度和客户端版本。摘要只包含候选、概率、判定条件和有效回答统计，不包含数字序列、接口地址或密钥。
 
-用 `go run ./cmd/modeltrace evaluate-astra --output astra_oof.json` 可在本地按环境分三折重建指纹库，分别评估保留和移除目标版本时的表现。评估使用已有参考数据，不调用模型服务或修改使用中的指纹库。
+用 `go run ./cmd/modeldetector evaluate-astra --output astra_oof.json` 可在本地按环境分三折重建指纹库，分别评估保留和移除目标版本时的表现。评估使用已有参考数据，不调用模型服务或修改使用中的指纹库。
 
 单库构建与统一库重建命令：
 
 ```sh
-go run ./cmd/modeltrace build-bank --responses data/gpt_reference.jsonl --output data/gpt_bank.json
-go run ./cmd/modeltrace rebuild-bank
+go run ./cmd/modeldetector build-bank --responses data/gpt_reference.jsonl --output data/gpt_bank.json
+go run ./cmd/modeldetector rebuild-bank
 ```
 
 ## 指纹库覆盖范围（2 大家族 · 23 个模型）
@@ -89,7 +91,7 @@ GPT 采集自官方订阅 Codex，Claude 采集自 [OAIPro](https://api.oaipro.c
 ## 项目结构
 
 ```text
-cmd/modeltrace/         Go 命令入口（服务、建库、评估与静态服务）
+cmd/modeldetector/         Go 命令入口（服务、建库、评估与静态服务）
 server.go               Web 接口与指纹库管理
 inference.go            双精度多视角特征提取与开集归因推理引擎
 training.go             指纹库训练、校准与紧凑量化构建器
@@ -111,6 +113,6 @@ codex-plugin/           Codex Guard 插件及其 JavaScript 运行资产
 
 ## 致谢
 
-感谢 [hanlinwenyuan/hlwy-ai-checker](https://github.com/hanlinwenyuan/hlwy-ai-checker)。该项目较早将语言模型的随机数字生成偏差用于第三方 API 渠道一致性检查，为 ModelTrace 提供了重要参考。
+感谢 [hanlinwenyuan/hlwy-ai-checker](https://github.com/hanlinwenyuan/hlwy-ai-checker)。该项目较早将语言模型的随机数字生成偏差用于第三方 API 渠道一致性检查，为 ModelDetector 提供了重要参考。
 
 [LINUX DO](https://linux.do/)

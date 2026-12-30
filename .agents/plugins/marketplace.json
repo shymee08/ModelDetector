@@ -1,14 +1,14 @@
 {
-  "name": "modeltrace",
+  "name": "modeldetector",
   "interface": {
-    "displayName": "Modeltrace"
+    "displayName": "ModelDetector"
   },
   "plugins": [
     {
-      "name": "modeltrace-guard",
+      "name": "modeldetector-guard",
       "source": {
         "source": "local",
-        "path": "./codex-plugin/modeltrace-guard"
+        "path": "./codex-plugin/modeldetector-guard"
       },
       "policy": {
         "installation": "AVAILABLE",
